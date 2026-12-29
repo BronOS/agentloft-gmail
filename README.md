@@ -38,3 +38,7 @@ node scripts/test.mjs e2e             # in Chromium and WebKit, against a test d
 
 For the last one build the daemon there first: `pnpm -C client build`, then
 `cargo build -p agentloft-daemon -p aloft -p stand-in-agent`. No test reaches Google or uses a real account.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
