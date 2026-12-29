@@ -13,6 +13,8 @@ import { Source } from './source.js'
 const VIEW = 'account'
 const MAIL = 'mail'
 const FEED = 'inbox-feed'
+/** In the storage: whose mail the titles of the views are of. */
+const TITLES = 'titles'
 
 let stop: (() => Promise<void>) | undefined
 
@@ -67,19 +69,20 @@ export default definePlugin({
       for (const p of pages) p.post({ account: status() }).catch(() => {})
     }
 
-    /** Whose mail the views there are were opened with. `undefined`: not known yet. */
-    let named = account.owner
+    /** Whose mail the views there are were opened with, also before a stop. `undefined`: not known. */
+    let named = (await ctx.storage.app.get(TITLES).catch(() => null))?.value
     /** Without the account a title of its mail is gone too: from the tabs, the headers and what is kept of them. */
     const nameless = async () => {
       const { owner } = account
       if (owner === undefined || owner === named) return
       const before = named
       named = owner
-      if (owner !== null && before === undefined) return
-      for (const view of await ctx.views.list({ view: MAIL }).catch(() => [])) {
-        view.setTitle('Mail').catch(() => {})
-        view.setMeta(null).catch(() => {})
+      if (owner === null || before !== undefined) {
+        const views = await ctx.views.list({ view: MAIL }).catch(() => [])
+        await Promise.allSettled(views.flatMap((view) => [view.setTitle('Mail'), view.setMeta(null)]))
       }
+      // Only now: after a stop on the way it is done again.
+      await ctx.storage.app.set(TITLES, named ?? null).catch(() => {})
     }
 
     ctx.views.onMessage(VIEW, async (message: Json) => {
@@ -178,9 +181,9 @@ export default definePlugin({
       snapshot: mine((args: Json) => source.snapshot(args) as Json),
       setRead: mine(async (args: Json) => (await source.setRead(args)) as Json),
       content: mine(async (args: Json) => (await source.content(args)) as Json),
-      // Inside the handler, for the click handed on. How it ends is a `sync`.
-      signIn: mine(async () => {
-        const { started } = await account.signIn()
+      // Inside the handler, for the click handed on. How it ends is a `sync`. Without a click nothing would open, and one that waits stays.
+      signIn: mine(async (_: Json, from: From) => {
+        const { started } = from.handed === undefined ? { started: false } : await account.signIn()
         return { started, state: source.snapshot({}).state } as Json
       }),
       open: mine(open),

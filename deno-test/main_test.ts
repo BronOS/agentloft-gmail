@@ -25,11 +25,11 @@ const token = (accessToken: string) => ({
 const OWNER = { principal: { kind: 'device' }, client: 7, project: 'p1' }
 
 /** A ctx that keeps its handlers, so a test can play the page and the host. */
-async function started(kept: Record<string, string> = {}) {
+async function started(kept: Record<string, string> = {}, before: { marks?: Map<string, unknown>; views?: { options: Record<string, unknown>; placement: number; title?: string; meta?: string | null }[] } = {}) {
   const on: Record<string, Handler> = {}
   const posted: unknown[] = []
   const secrets = new Map(Object.entries(kept))
-  const marks = new Map<string, unknown>()
+  const marks = before.marks ?? new Map<string, unknown>()
   const asked: { provider: { authUrl: string }; done: (t: unknown) => void }[] = []
   const reg = { dispose() {} }
   let service: Record<string, Handler> = {}
@@ -37,7 +37,7 @@ async function started(kept: Record<string, string> = {}) {
   let onSettings: Handler = () => {}
   const logged: string[] = []
   /** The views opened, the buttons' states, and what was opened in the browser. */
-  const views: { options: Record<string, unknown>; placement: number; title?: string; meta?: string | null; closed?: boolean }[] = []
+  const views: { options: Record<string, unknown>; placement: number; title?: string; meta?: string | null; closed?: boolean }[] = before.views ?? []
   /** What is said of a view after it was opened. */
   const says = (v: (typeof views)[number]) => ({ setTitle: (t: string) => ((v.title = t), Promise.resolve()), setMeta: (m: string | null) => ((v.meta = m), Promise.resolve()) })
   const buttons: { label: string; busy: boolean; view: number }[] = []
@@ -286,8 +286,28 @@ Deno.test('open: one view for a conversation, with the agent asked for or the pe
 Deno.test('Inbox starts the sign-in, and a sync says how it ended', async () => {
   const p = await started()
   const told = p.events.length
-  assertEquals((await p.call('signIn')).started, true)
+  const from = { principal: { kind: 'plugin', plugin: 'bronos.inbox' } }
+  assertEquals((await p.call('signIn', {}, { ...from, handed: 7 })).started, true)
   assertEquals(p.asked.length, 1)
+  // Without the person's click nothing is started, and the one that waits goes on.
+  assertEquals([(await p.call('signIn', {}, from)).started, p.asked.length], [false, 1])
   p.asked[0]!.done(token('AT-1'))
   await until('a sync', () => p.events.slice(told).filter((e) => e.event === 'sync').at(-1)?.data.state?.state === 'ok')
+})
+
+Deno.test('a stop right after another account signed in: at the next start the tabs lose the subjects of the one before', async () => {
+  const account = (owner: string) => ({ account: JSON.stringify({ clientId: ID, grant: 'G-1', email: 'sam@harbor.example', owner }) })
+  const marks = new Map<string, unknown>()
+  const p = await started(account('O-1'), { marks })
+  await until('it is known whose they are', () => [...marks.values()].includes('O-1'))
+  await plugin.deactivate?.()
+  const tab = () => ({ options: { key: '18f0a1', host: 'tab' }, placement: 1, title: 'Re: The deploy is off until Monday', meta: 'Mira' })
+  const same = await started(account('O-1'), { marks, views: [tab()] })
+  await until('it runs', async () => (await listed(same)).total === 3)
+  assertEquals(same.views[0]!.title, 'Re: The deploy is off until Monday')
+  await plugin.deactivate?.()
+  const other = await started(account('O-2'), { marks, views: [tab()] })
+  await until('the title is gone', () => other.views[0]!.title === 'Mail' && other.views[0]!.meta === null)
+  await plugin.deactivate?.()
+  assertEquals(p.logged, [])
 })
