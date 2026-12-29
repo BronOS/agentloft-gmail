@@ -346,7 +346,8 @@ test('a link’s address is copied by its menu and by the keys', async ({ contex
 
 test('Enter opens the link that the line below the page names, also when the pointer is on another one', async ({ context, page }) => {
   await signedIn(context, page)
-  await open(page, 'New in the store this week')
+  // A tab, for the overlays of these tests are as many as a plugin may open in a minute.
+  await open(page, 'New in the store this week', 'tab')
   const link = mail(page).getByRole('link', { name: 'See the blankets' })
   const line = mail(page).locator('#goes')
   await link.focus()
