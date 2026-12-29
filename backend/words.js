@@ -16,8 +16,8 @@ export const PAGES = {
 const WORDS = {
   noClient: {
     tone: 'warn',
-    title: 'Your Google app is missing',
-    text: 'Save its client ID and its secret in Gmail’s settings, then sign in. The steps to make the app are there too.',
+    title: 'The client ID or the client secret is missing',
+    text: 'Both come from your own Google app. Save them in Gmail’s settings, then sign in. The steps to make the app are there too.',
   },
   badId: {
     tone: 'error',
@@ -31,7 +31,7 @@ const WORDS = {
   // https://support.google.com/cloud/answer/15549257
   wrongClient: {
     tone: 'error',
-    title: 'Google does not accept your client ID and secret',
+    title: 'Google does not accept your client ID and client secret',
     text: 'Copy both again from the same client, save them, and sign in. Google shows a secret only when it is made: if you no longer have it, press Add secret on the client’s page. If the client is gone, make a new one.',
     page: 'clients',
   },

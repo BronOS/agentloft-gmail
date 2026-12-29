@@ -44,7 +44,7 @@ async function start(context: BrowserContext, page: Page) {
 }
 
 async function saveClient(page: Page, { id = CLIENT.id, secret = CLIENT.secret }: { id?: string; secret?: string } = {}) {
-  const idField = page.getByRole('textbox', { name: 'Your Google app' })
+  const idField = page.getByRole('textbox', { name: 'Client ID' })
   await idField.fill(id)
   await idField.press('Enter')
   await saveSecret(page, secret)
@@ -54,7 +54,7 @@ async function saveClient(page: Page, { id = CLIENT.id, secret = CLIENT.secret }
 }
 
 async function saveSecret(page: Page, secret: string) {
-  const field = page.getByLabel('Its secret', { exact: true })
+  const field = page.getByLabel('Client secret', { exact: true })
   await field.fill(secret)
   await page.locator('.al-set-row', { has: field }).getByRole('button', { name: 'Save' }).click()
   await expect(field).toHaveAttribute('placeholder', 'Saved')
@@ -93,7 +93,7 @@ test('off until approved; then the page has the steps, and the sign-in is kept u
   const { violations } = await new AxeBuilder({ page }).include('.sv').analyze()
   expect(violations).toEqual([])
   await button(page, 'Sign in').click()
-  await expect(problem(page)).toContainText('Your Google app is missing')
+  await expect(problem(page)).toContainText('The client ID or the client secret is missing')
   // One way to make the app, right for any account.
   await expect(card(page).locator('#steps')).toContainText('Personal cannot be changed later')
   const linked = context.waitForEvent('page')
@@ -172,12 +172,12 @@ test('a new sign-in that fails leaves the earlier one, and has its own Sign in',
   // The person takes up another client, with a slip in its secret.
   const other = `7${CLIENT.id}`
   g.google.clients.set(other, 'GOCSPX-the-other-one')
-  const idField = page.getByRole('textbox', { name: 'Your Google app' })
+  const idField = page.getByRole('textbox', { name: 'Client ID' })
   await idField.fill(other)
   await idField.press('Enter')
   await expect(problem(page)).toContainText('You changed the client ID')
   await allow(await google(context, page))
-  await expect(problem(page)).toContainText('Google does not accept your client ID and secret')
+  await expect(problem(page)).toContainText('Google does not accept your client ID and client secret')
   await expect(who(page)).toHaveText('sam@harbor.example')
   await expect(button(page, 'Sign in')).toHaveCount(1)
   await expect(button(page, 'Sign out')).toBeVisible()
@@ -212,7 +212,7 @@ test('a wrong client, and one that is none', async ({ context, page }) => {
 
   await saveClient(page, { secret: 'GOCSPX-another' })
   await allow(await google(context, page))
-  await expect(problem(page)).toContainText('Google does not accept your client ID and secret')
+  await expect(problem(page)).toContainText('Google does not accept your client ID and client secret')
   await shots(page, 'wrong-client')
 
   // A client ID nobody has: Google says so on its own page, which never comes back.
@@ -247,7 +247,7 @@ test('a sign-in that ends at Google, and an API that is off', async ({ context, 
   await expect(who(page)).toHaveText('Not signed in')
   await shots(page, 'ran-out')
   // The settings are kept: one press is enough.
-  await expect(page.getByRole('textbox', { name: 'Your Google app' })).toHaveValue(CLIENT.id)
+  await expect(page.getByRole('textbox', { name: 'Client ID' })).toHaveValue(CLIENT.id)
   await allow(await google(context, page))
   await expect(who(page)).toHaveText('sam@harbor.example')
   await expect(card(page).locator('#problem')).toBeHidden()

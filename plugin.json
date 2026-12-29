@@ -29,11 +29,16 @@
         {
           "key": "clientId",
           "type": "string",
-          "label": "Your Google app",
-          "description": "The client ID of the app you made in Google’s console. The steps are under Account.",
+          "label": "Client ID",
+          "description": "Of the Google app you made: copy it from the page Clients in Google’s console. It ends in .apps.googleusercontent.com. The steps are under Account.",
           "maxLength": 200
         },
-        { "key": "clientSecret", "type": "secret", "label": "Its secret", "description": "Kept sealed on this computer." },
+        {
+          "key": "clientSecret",
+          "type": "secret",
+          "label": "Client secret",
+          "description": "Google shows it together with the client ID, when you make the client. It starts with GOCSPX-. Kept sealed on this computer."
+        },
         {
           "key": "from",
           "type": "choice",

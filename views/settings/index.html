@@ -46,6 +46,11 @@
           Google lets a program into your mail only through an app that is registered there. This one is yours alone: agentloft
           has none of its own, and nobody else gets your mail.
         </p>
+        <p>
+          Did you make a client of the type “Desktop app” for Gmail before, for another program? You can use it again: save its
+          client ID and its client secret in Settings, above on this page, and go on with step 6. Google shows a secret only
+          once: without it, make another client in the same project, from step 5.
+        </p>
         <ol>
           <li>
             <b>Make a project.</b> Any name will do.
@@ -67,8 +72,9 @@
             <a href="https://console.cloud.google.com/auth/audience">Audience</a>
           </li>
           <li>
-            <b>Make the client.</b> Press Create client and choose the type Desktop app. Copy its client ID and its secret into
-            Settings, above on this page, and save each. Google shows the secret only this once.
+            <b>Make the client.</b> Press Create client and choose the type Desktop app. Copy its client ID (it ends
+            in .apps.googleusercontent.com) and its client secret (it starts with GOCSPX-) into Settings, above on this page, and
+            save each. Google shows the secret only this once.
             <a href="https://console.cloud.google.com/auth/clients">Clients</a>
           </li>
           <li>
