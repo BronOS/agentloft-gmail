@@ -122,7 +122,10 @@ export function link(at, href) {
     open(at, href, e)
   })
   at.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target === at) go(href)
+    if (e.key !== 'Enter' || e.target !== at) return
+    // The line below may be about the one that is pointed at. First it says where this one goes.
+    if (now?.at === at) go(href)
+    else say(at, href)
   })
 }
 

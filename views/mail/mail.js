@@ -19,7 +19,7 @@ const plural = (n, one, many) => (n === 1 ? one : many.replace('#', String(n)))
 await view.ready
 const { thread, account } = view.params ?? {}
 const send = (message) => view.post({ thread, ...message }).catch(() => {})
-/** By id: { box, body, bar, drawn, places }, places by picture. */
+/** By id: { box, body, bar, drawn, plain, places }, places by picture. */
 const messages = new Map()
 let first = true
 let reading = false
@@ -47,8 +47,12 @@ function show(head) {
   $('count').hidden = total < 2
   $('count').textContent = `${total} messages${head.left ? `, of which the newest ${head.messages.length} are here. The others are in Gmail.` : ''}`
   latest = head.messages.map((m) => m.id)
+  const looks = new Map(head.messages.map((m) => [m.id, m.plain]))
+  const anew = new Set()
   for (const [id, m] of messages) {
-    if (latest.includes(id)) continue
+    // Read again it may have become words alone, or be so no longer, and those are not the same words. An agent gets those of now.
+    if (looks.has(id) && !(m.drawn && m.plain !== looks.get(id))) continue
+    anew.add(id)
     m.box.remove()
     messages.delete(id)
   }
@@ -60,7 +64,7 @@ function show(head) {
       messages.set(m.id, made)
       const after = head.messages.slice(i + 1).find((x) => messages.has(x.id))
       $('messages').insertBefore(made.box, after ? messages.get(after.id).box : null)
-      if (!first && !m.mine) came.push(m)
+      if (!first && !m.mine && !anew.has(m.id)) came.push(m)
     }
     pictures(messages.get(m.id), m)
   }
@@ -156,8 +160,9 @@ const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n
 
 function write(m, { tree, paper, cut, plain, files: attached, more, got }) {
   m.drawn = true
+  m.plain = plain
   m.body.classList.toggle('paper', paper)
-  m.body.append(draw(tree, { link, picture: (at, id) => m.places.set(id, [...(m.places.get(id) ?? []), at]) }))
+  m.body.append(draw(tree, { link, picture: (at, id) => (m.places.get(id) ?? m.places.set(id, []).get(id)).push(at) }))
   if (!tree.length) m.body.append(el('p', 'aside', cut ? '' : 'This message has no text.'))
   if (plain) m.bar.before(el('p', 'aside', 'This mail is shown as words alone: its look was too much to make. Open in Gmail has it.'))
   if (cut) m.box.append(el('p', 'aside', 'This mail is too long to be shown in full. The rest is in Gmail.'))

@@ -81,6 +81,23 @@ test('count, size of one, size of all, a few at once, and time', async () => {
   assert.deepEqual([all.failed.length, all.later, Date.now() - at < 2000], [5, true, true])
 })
 
+test('what is no picture, no answer or too large counts too', async () => {
+  const limit = { ...LIMIT, count: 50, each: 1000, all: 5000, atOnce: 1 }
+  const no = (code, reason) => Promise.reject(Object.assign(new Error('x'), { code, reason }))
+  const kinds = {
+    'no picture': async () => ({ status: 200, bytes: new Uint8Array(1000) }),
+    'not found': async () => ({ status: 404, bytes: png(1, 1, 1000) }),
+    'too large': () => no('refused', 'tooBig'),
+    'cut off': () => no('timeout'),
+  }
+  for (const [what, answer] of Object.entries(kinds)) {
+    const r = await run(web(50), { limit, web: answer })
+    assert.deepEqual([r.asked.length, r.failed.length, r.rest], [5, 5, 45], what)
+  }
+  const refused = await run(web(50), { limit, web: () => no('refused', 'notPublic') })
+  assert.equal(refused.asked.length, 50, 'one that sent nothing costs nothing')
+})
+
 test('the daemon’s limit for a minute stops the others, and says that later may do', async () => {
   const r = await run(web(9), { limit: { ...LIMIT, atOnce: 1 }, web: async (url) => (url.endsWith('/0') ? { status: 200, bytes: png() } : Promise.reject(Object.assign(new Error('x'), { code: 'limited', reason: 'rate' }))) })
   assert.deepEqual([r.got.length, r.failed.length, r.asked.length, r.later], [1, 8, 2, true])

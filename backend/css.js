@@ -281,7 +281,8 @@ const four = (value) => {
 }
 const WORDS = {
   'font-style': /^(normal|italic|oblique)$/,
-  'text-transform': /^(none|uppercase|lowercase|capitalize)$/,
+  // Not `capitalize`: words then stay as they are written.
+  'text-transform': /^(none|uppercase|lowercase)$/,
   'white-space': /^(normal|pre|pre-wrap|pre-line)$/,
   'vertical-align': /^(baseline|top|middle|bottom|sub|super|text-top|text-bottom)$/,
   'border-collapse': /^(collapse|separate)$/,

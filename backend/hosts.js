@@ -25,8 +25,8 @@ export function attrText(value) {
   return /&(?:#x[0-9a-f]{1,8}|#\d{1,10}|[a-z][a-z0-9]{1,31});/i.test(once) ? decode(once) : once
 }
 
-/** Something with dots in it, and what stands before and after: `https://`, `www.`, a path. */
-const DOTTED = /(https?:\/\/)?((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62})\.){1,8}[\p{L}\p{N}][\p{L}\p{N}-]{0,62})(:\d{1,5})?(\/)?/giu
+/** Something with dots in it, or an IPv6 address, and what stands before and after: `https://`, `www.`, a port, a path. */
+const DOTTED = /(https?:\/\/)?(\[[0-9a-f:.]{2,45}\]|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62})\.){1,8}[\p{L}\p{N}][\p{L}\p{N}-]{0,62})(:\d{1,5})?(\/)?/giu
 /** An ending that is a place on the web however it is written; of the others one in small letters, or all in large ones. */
 const ENDING = /^(com|net|org|edu|gov|mil|int|info|biz|[a-z]{2}|рф|бел|укр|срб|қаз|中国|中國|公司|网络|香港|台灣|台湾|한국)$/i
 /** What a file's name ends in. As the ending of an address some of these exist too, and then `/` or `www.` tells them apart. */
@@ -44,7 +44,7 @@ function hostOf(name) {
   }
 }
 
-/** The addresses that words name, as a person reads them. */
+/** The addresses that words name, as a person reads them: { host, safe, port }. `safe`: with `https://`; `port`: '' for the usual one. */
 function named(text) {
   const plain = text
     .normalize('NFKC')
@@ -56,17 +56,22 @@ function named(text) {
   const out = []
   for (const [, scheme, name, port, path] of plain.matchAll(DOTTED)) {
     const last = name.slice(name.lastIndexOf('.') + 1)
+    const http = scheme?.toLowerCase()
+    const number = port ? String(Number(port.slice(1))) : ''
+    const found = { host: hostOf(name), safe: http === 'https://', port: number === { 'http://': '80', 'https://': '443' }[http] ? '' : number }
     const sure = scheme || port || path || /^www\./i.test(name)
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name)) out.push(hostOf(name))
+    if (name[0] === '[') scheme && out.push(found)
+    else if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name)) out.push(found)
     else if (/^\p{N}/u.test(last)) continue
-    else if (sure || (!FILE.test(last) && (ENDING.test(last) || (/^[a-z][a-z0-9-]+$/.test(last) && last.length > 2) || (/^[A-Z][A-Z0-9-]+$/.test(last) && name === name.toUpperCase())))) out.push(hostOf(name))
+    else if (sure || (!FILE.test(last) && (ENDING.test(last) || (/^[a-z][a-z0-9-]+$/.test(last) && last.length > 2) || (/^[A-Z][A-Z0-9-]+$/.test(last) && name === name.toUpperCase())))) out.push(found)
   }
   return out
 }
 
 /**
- * Where a link goes, when its words name another address or its own has letters that may pass for others; else null. Said too often
- * it is not read any more: a file's name, two words with a dot between them, or a part of the same address do not count.
+ * Where a link goes, when its words name another address (another host, `https` for `http`, another port) or its own has letters
+ * that may pass for others; else null. Said too often it is not read any more: a file's name, two words with a dot between them, or
+ * a part of the same address do not count.
  * @param {string} href from safeHref @param {string} text its words, as they stand on the page
  */
 export function elsewhere(href, text) {
@@ -80,7 +85,12 @@ export function elsewhere(href, text) {
     to = to.replace(/[\p{C}\p{DI}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 254).toWellFormed()
     return !to || text.toLowerCase().includes(to.toLowerCase()) ? null : to
   }
-  const host = hostOf(new URL(href).host)
-  const other = named(text).some((h) => h !== host && !host.endsWith(`.${h}`) && !h.endsWith(`.${host}`))
-  return other || /(^|\.)xn--/.test(host) ? host : null
+  const u = new URL(href)
+  const host = hostOf(u.host)
+  const at = u.port ? `${host}:${u.port}` : host
+  const all = named(text)
+  if (all.some(({ host: h }) => h !== host && !host.endsWith(`.${h}`) && !h.endsWith(`.${host}`))) return at
+  if (all.some(({ safe }) => safe && u.protocol === 'http:')) return `http://${at}`
+  const real = u.port || (u.protocol === 'http:' ? '80' : '443')
+  return all.some(({ port }) => (port ? port !== real : u.port)) || /(^|\.)xn--/.test(host) ? at : null
 }

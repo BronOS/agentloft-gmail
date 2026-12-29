@@ -15,7 +15,7 @@ const RULES = Object.entries({
   'border-(top|right|bottom|left)': '[0-9.]{1,8}px (solid|dashed|dotted|double) #[0-9a-f]{6}',
   'line-height': '[0-9.]{1,6}',
   'font-family': 'serif|sans-serif|monospace',
-  'font-weight|font-style|text-align|text-transform|text-decoration-line|white-space|vertical-align|border-collapse|display': '[a-z0-9 -]{1,40}',
+  'font-weight|font-style|text-align|text-decoration-line|white-space|vertical-align|border-collapse|display': '[a-z0-9 -]{1,40}',
 }).map(([name, value]) => [new RegExp(`^(${name})$`), new RegExp(`^(${value})$`)])
 const FONTS = { serif: 'Georgia, serif', 'sans-serif': 'var(--al-font-ui)', monospace: 'var(--al-font-mono)' }
 
@@ -50,6 +50,7 @@ const count = (v, max) => (Number.isInteger(v) && v > 0 && v <= max ? v : undefi
  * @returns {DocumentFragment}
  */
 export function draw(nodes, on, doc = document) {
+  // Deeper than any tree of the cleaner's (MAX_DEPTH in backend/html.js): what is left out here an agent would get all the same.
   const into = (parent, list, depth, sides) => {
     for (const n of list) {
       if (typeof n === 'string') parent.append(n)
@@ -115,7 +116,8 @@ const MOST_THIN = 200
 /** The picture in its place. */
 export function fill(el, url, { width, height }, doc = document) {
   const img = doc.createElement('img')
-  img.alt = el.getAttribute('aria-label') === 'Picture' ? '' : el.getAttribute('aria-label')
+  // An agent gets its words, and they no longer stand in its place: they are there under the pointer.
+  img.alt = img.title = el.getAttribute('aria-label') === 'Picture' ? '' : el.getAttribute('aria-label')
   img.decoding = 'async'
   img.draggable = false
   // What the mail says of one side goes; the other follows. With neither it is as large as it is.

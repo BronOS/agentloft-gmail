@@ -26,6 +26,10 @@ const html = (id, text, o) => {
   return { ...m, payload: { ...m.payload, mimeType: 'text/html', body: { size: text.length, data: Buffer.from(text).toString('base64url') } } }
 }
 
+/** Mails whose look is more than one may cost; four of them use up what a thread may. */
+const HEAVY = ['h1', 'h2', 'h3', 'h4']
+const heavy = `<style>${'*{color:red}'.repeat(5_000)}</style>${'<i>x</i>'.repeat(3_000)}`
+
 test('a thread is read once, however often it is opened and in however many windows', limit, async () => {
   const w = await opened({ snippet: 'Text' })
   w.mails.open('a', false)
@@ -66,6 +70,33 @@ test('a new message comes to the open page by itself; a mark alone costs nothing
   w.mailbox.answer(`https://gmail.googleapis.com/gmail/v1/users/me/threads/a/modify`, { method: 'POST', headers: {}, body: '{"removeLabelIds":["UNREAD"]}' })
   await w.pass(3 * MINUTE)
   assert.deepEqual([w.count('whole'), w.labels.get(page.placement)], [at, { read: true, busy: false, off: false }])
+})
+
+test('a look finds a new message, and the mail that is read for it is an old one: read once more', limit, async () => {
+  const w = await opened()
+  const page = w.page('a')
+  await w.settle()
+  const old = w.mailbox.copy()
+  w.mailbox.put({ id: 'a', messages: [message('a', { labels: unread }), message('a2', { ago: 0, labels: unread })] })
+  let once = true
+  w.before = async ({ name, url, init }) => (name === 'whole' && once ? ((once = false), old.answer(url, init)) : undefined)
+  await w.pass(3 * MINUTE)
+  assert.equal(once, false)
+  await w.pass(3 * MINUTE)
+  assert.deepEqual([ids(page.head()), w.count('whole')], [['a', 'a2'], 3])
+  await w.pass(30 * MINUTE)
+  assert.equal(w.count('whole'), 3)
+})
+
+test('the page hears that a message is words alone by now', limit, async () => {
+  const w = await opened({}, { id: 'h', messages: [html('h', '<p hidden>Hidden sentence</p><p>Seen</p>', { labels: unread })] })
+  const page = w.page('h')
+  await w.settle()
+  assert.deepEqual([page.head().messages[0].plain, w.mails.body('h', 'h').plain], [false, false])
+  assert.doesNotMatch(await w.mails.text('h'), /Hidden/)
+  w.mailbox.put({ id: 'h', messages: [html('h', '<p hidden>Hidden sentence</p><p>Seen</p>'), ...HEAVY.map((id, n) => html(id, heavy, { ago: 9 - n }))] })
+  await w.pass(3 * MINUTE)
+  assert.deepEqual([page.head().messages[0].plain, w.mails.body('h', 'h').plain], [true, true])
 })
 
 test('Mark read is Gmail’s answer: the page says what it refused, and changes nothing', limit, async () => {

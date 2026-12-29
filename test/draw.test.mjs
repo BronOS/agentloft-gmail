@@ -1,7 +1,9 @@
 // The page's own look at a tree: what is not listed there is not made, should the cleaner ever let it through.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draw } from '../views/mail/draw.js'
+import { sanitize } from '../backend/sanitize.js'
+import { textOf } from '../backend/saying.js'
+import { draw, fill } from '../views/mail/draw.js'
 
 /** As much of a document as draw.js uses. It has no way to take HTML. */
 class El {
@@ -9,7 +11,7 @@ class El {
   attrs = {}
   kids = []
   set = {}
-  style = { setProperty: (k, v) => (this.set[k] = v) }
+  style = { setProperty: (k, v) => (this.set[k] = v), getPropertyValue: (k) => this.set[k] ?? '' }
   constructor(tag) {
     this.tag = tag
   }
@@ -18,6 +20,12 @@ class El {
   }
   setAttribute(k, v) {
     this.attrs[k] = v
+  }
+  getAttribute(k) {
+    return this.attrs[k] ?? null
+  }
+  replaceWith(el) {
+    this.instead = el
   }
 }
 const doc = { createElement: (t) => new El(t), createDocumentFragment: () => new El('#') }
@@ -49,6 +57,23 @@ test('a width is never more than the page has at that place; a small picture sho
   assert.deepEqual([box.set.width, half.set.width, table.set.width, table.kids[0].kids[0].set.width], ['min(600px, calc(100cqi - 0px))', '50%', 'min(500px, calc(100cqi - 50px))', '300px'])
   const [small, large] = drawn([{ t: 'img', a: { alt: 'words', w: 9, small: true } }, { t: 'img', a: { alt: 'words', w: 90 } }]).kids
   assert.deepEqual([small.dataset.alt, small.attrs['aria-label'], large.dataset.alt], ['', 'words', 'words'])
+})
+
+test('what an agent gets of a mail as deep as it goes is drawn, whatever it is made of', () => {
+  const words = (el) => (typeof el === 'string' ? el : el.kids.map(words).join(''))
+  for (const html of ['<table>', '<table><tr><td>', '<table><caption>', '<table><tbody>', '<table><tr>', '<div><table>', '<table><thead><blockquote type=cite>', '<ul><li>', '<dl><dd>']) {
+    for (const n of [60, 170, 400]) {
+      const { tree } = sanitize(`${html.repeat(n)}The sentence.`)
+      assert.match(textOf(tree), /The sentence\./, `${html} ${n}`)
+      assert.match(words(drawn(tree)), /The sentence\./, `${html} ${n}`)
+    }
+  }
+})
+
+test('a picture that has come keeps its words, for an agent gets them', () => {
+  const [place, none] = drawn([{ t: 'img', a: { alt: 'Payment was cancelled', p: 'p1' } }, { t: 'img', a: { alt: '', p: 'p2' } }]).kids
+  for (const at of [place, none]) fill(at, 'blob:x', { width: 9, height: 9 }, doc)
+  assert.deepEqual([place.instead.title, place.instead.alt, none.instead.title], ['Payment was cancelled', 'Payment was cancelled', ''])
 })
 
 test('depth ends', () => {

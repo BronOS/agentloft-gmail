@@ -8,6 +8,7 @@ const OPEN = '\u0001'
 const CLOSE = '\u0002'
 const FOLDED = 'Quoted text, folded on the page:'
 const FOLDED_END = 'End of the quoted text.'
+const STRUCK = '\u0003'
 /** The mail's own words where they look like our marks. */
 const LIKE_OURS = /[[\uff3b\u3010\u3014\u27e6\u2772](?=\s*(?:quoted\s+text|end\s+of\s+the\s+quoted|picture\s*:))/gi
 
@@ -51,7 +52,7 @@ export function textOf(nodes, bare = false, { quotes = true } = {}) {
       let shown = ''
       for (const part of out.splice(from)) shown += part
       const words = shown.trim()
-      if (strikes && words) shown = `${shown.slice(0, shown.indexOf(words))}~~${words}~~${shown.slice(shown.indexOf(words) + words.length)}`
+      if (strikes && words) shown = `${shown.slice(0, shown.indexOf(words))}${STRUCK}${words}${STRUCK}${shown.slice(shown.indexOf(words) + words.length)}`
       out.push(shown)
       if (n.t === 'a') {
         const { href } = n.a
@@ -68,5 +69,7 @@ export function textOf(nodes, bare = false, { quotes = true } = {}) {
     .replace(/ ?\n ?/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-  return bare ? text : text.replace(LIKE_OURS, '(').replaceAll(OPEN, '[').replaceAll(CLOSE, ']')
+  if (bare) return text
+  // `~~` of the mail's own is set apart: `~ ~`.
+  return text.replace(LIKE_OURS, '(').replace(/~(?=~)/g, '~ ').replaceAll(OPEN, '[').replaceAll(CLOSE, ']').replaceAll(STRUCK, '~~')
 }

@@ -31,11 +31,11 @@ const GONE = {
 }
 const NOT_IN = {
   signedOut: { why: 'signedOut', title: 'Gmail is signed out', text: 'Sign in again in Settings › Plugins › Gmail. Then open this mail from Inbox once more.' },
-  other: { why: 'other', title: 'This mail is another account’s', text: 'Gmail was signed in with another Google account since. Close this, and open a mail from Inbox.' },
+  other: { why: 'other', title: 'This mail is from an earlier sign-in', text: 'Gmail was signed in anew since, maybe with another Google account. Close this, and open the mail from Inbox again.' },
 }
 
 export class Mails {
-  /** By thread id: { id, owner, doc, ids, trouble, failedAt, loading, stale, listed, read, marking, unmarked, pictures, over, usedAt }. */
+  /** By thread id: { id, owner, doc, ids, trouble, failedAt, loading, stale, known, behind, listed, read, marking, unmarked, pictures, over, usedAt }. */
   #open = new Map()
   /** The pages, by instance: { id, page }. */
   #pages = new Map()
@@ -164,7 +164,7 @@ export class Mails {
       if (!this.#pagesOf(e).length) continue
       // Archived, or gone: the list does not say which.
       if (left && e.doc) void this.#check(e)
-      if (!e.doc && e.trouble?.again && this.#o.time.steady() - e.failedAt >= AGAIN_MS) void this.#load(e)
+      if ((e.behind || (!e.doc && e.trouble?.again)) && this.#o.time.steady() - e.failedAt >= AGAIN_MS) void this.#load(e)
     }
   }
 
@@ -224,6 +224,9 @@ export class Mails {
       const thread = await this.#o.source().whole(e.id)
       if (signal.aborted) return
       const doc = documentOf(thread)
+      // An answer from before what a look has seen already: asked for once more a little later (`shown`).
+      e.behind = Boolean(doc) && isOlder(doc.history, e.known ?? '')
+      if (e.behind) e.failedAt = this.#o.time.steady()
       if (doc) Object.assign(e, { doc, ids: idsOf(thread), trouble: null, read: this.#o.source().item(e.id)?.read ?? doc.read })
       else e.trouble = GONE
     } catch (err) {
@@ -252,6 +255,7 @@ export class Mails {
       return this.#tell(e)
     }
     e.stale = true
+    e.known = String(thread.historyId ?? '')
     if (this.#pagesOf(e).length) void this.#load(e)
   }
 
@@ -333,7 +337,7 @@ export class Mails {
         const { id, who, address, mine, time, pictures } = m
         const p = this.#picturesOf(e, m)
         const of = (kind) => ({ left: pictures.filter((x) => Boolean(x.web) === (kind === 'web') && !p.got.has(x.id)).length, ...p[kind] })
-        return { id, who, address, mine, time, web: of('web'), own: of('own') }
+        return { id, who, address, mine, time, plain: m.plain, web: of('web'), own: of('own') }
       }),
     }
   }

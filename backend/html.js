@@ -2,13 +2,14 @@
 // It need not agree with a browser: no browser ever reads this HTML. The page is built from what sanitize.js makes of the tree.
 //
 // What runs, loads, embeds or asks is dropped here with all inside it. `<style>` is dropped from the tree too, and its text is
-// given apart, for css.js. Bounded: 2,000,000 characters, 200 levels, 100,000 nodes; what is over is said (`truncated`).
+// given apart, for css.js. Bounded: 2,000,000 characters, 140 levels, 100,000 nodes; what is over is said (`truncated`).
 
 import { decode } from './entities.js'
 import { Work } from './work.js'
 
 export const MAX_INPUT = 2_000_000
-export const MAX_DEPTH = 200
+/** Around a table the cleaner puts up to two more, so its tree is three times as deep: less than views/mail/draw.js draws. */
+export const MAX_DEPTH = 140
 const MAX_NODES = 100_000
 const MAX_ATTRS = 100
 
@@ -219,7 +220,7 @@ function el(name, attrs, parent) {
  * The document tree of an HTML string: elements `{ name, attrs, children, parent }` and text
  * `{ text }` (decoded). Dropped elements never enter it. Implicit closes as HTML does them for the
  * cases mail relies on (an unclosed <p>, <li>, <td>, <tr>, a link inside a link).
- * @param {string} html @param {Work} work counts the looks up the open elements, up to 200 for a tag
+ * @param {string} html @param {Work} work counts the looks up the open elements, up to 140 for a tag
  */
 export function parse(html, work = new Work()) {
   let s = String(html ?? '')
@@ -248,7 +249,7 @@ export function parse(html, work = new Work()) {
     if (k > 0) stack.length = k
   }
   for (const t of tokenize(s)) {
-    if (t.type === 'start' && t.name === 'style') forScreens = /^\s*((only\s+)?screen|all)?\s*$/i.test(t.attrs.get('media') ?? '')
+    if (t.type === 'start' && t.name === 'style') forScreens = /^((only\s+)?screen|all)?$/i.test((t.attrs.get('media') ?? '').trim())
     if (t.type === 'raw' && t.name === 'style' && forScreens) styles.push(t.text)
     if (skip) {
       // A <head> left open ends where the body starts, as browsers end it: at <body> or at the first

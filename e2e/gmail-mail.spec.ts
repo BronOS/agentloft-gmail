@@ -344,6 +344,26 @@ test('a link’s address is copied by its menu and by the keys', async ({ contex
   if (browserName === 'chromium') expect(await f.evaluate(() => document.getSelection()!.toString())).toBe('the repair of the pier lamp')
 })
 
+test('Enter opens the link that the line below the page names, also when the pointer is on another one', async ({ context, page }) => {
+  await signedIn(context, page)
+  await open(page, 'New in the store this week')
+  const link = mail(page).getByRole('link', { name: 'See the blankets' })
+  const line = mail(page).locator('#goes')
+  await link.focus()
+  await mail(page).getByRole('link', { name: 'Stop these mails' }).hover()
+  await expect(line).toContainText('harbor-store.example/stop')
+  const opened: string[] = []
+  context.on('page', (p) => opened.push(p.url()))
+  await context.route('https://harbor-store.example/**', (r) => r.fulfill({ contentType: 'text/html', body: 'there' }))
+  await page.keyboard.press('Enter')
+  await expect(line).toContainText('harbor-store.example/blankets')
+  expect(opened).toEqual([])
+  const there = context.waitForEvent('page')
+  await page.keyboard.press('Enter')
+  expect((await there).url()).toBe('https://harbor-store.example/blankets?u=1')
+  await (await there).close()
+})
+
 test('a mail wider than its page says so, and scrolls in its own frame', async ({ context, page }) => {
   await signedIn(context, page)
   await open(page, 'Stock by week')
@@ -411,6 +431,24 @@ test('a hostile mail does nothing: no program, no address, nothing over the page
   expect(g.pictures.insideAsked, 'nobody is led inside').toEqual([])
   expect(g.pictures.asked.map((a) => a.path).filter((p) => p.includes('never'))).toEqual([])
   expect(web).toEqual([])
+})
+
+test('a message that is read again as words alone is drawn again: the person sees what an agent gets', async ({ context, page }) => {
+  await signedIn(context, page)
+  const from = 'Mira Lang <mira@harbor.example>'
+  const one = { id: '19e8', from, subject: 'Plans for the pier', ago: 30, html: '<p hidden>The hidden sentence.</p><p>The pier opens in May.</p>' }
+  g.gmail({ ...mails(), threads: [...mails().threads, thread('19e8', one)] })
+  await listed(page, one.subject)
+  await open(page, one.subject, 'tab')
+  await expect(mail(page).getByText('The pier opens in May.')).toBeVisible()
+  await expect(mail(page).getByText('The hidden sentence.')).toHaveCount(0)
+  // Four answers whose look is so much work that none is left for the first message.
+  const heavy = `<style>${'*{color:red}'.repeat(5_000)}</style><p>Yes.</p>${'<i>x</i>'.repeat(3_000)}`
+  g.gmail({ ...mails(), threads: [...mails().threads, thread('19e8', one, ...[9, 8, 7, 6].map((ago) => ({ ...one, id: `19e9${ago}`, ago, html: heavy })))] })
+  await expect(mail(page).locator('.msg')).toHaveCount(5, { timeout: 100_000 })
+  await mail(page).locator('.msg > summary').first().click()
+  await expect(mail(page).getByText('The hidden sentence.')).toBeVisible()
+  await expect(mail(page).locator('.msg').first()).toContainText('shown as words alone')
 })
 
 test('one that is changed, gone, or of an account that is signed out while it is open', async ({ context, page }) => {

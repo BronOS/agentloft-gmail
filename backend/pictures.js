@@ -9,7 +9,10 @@
 import { lanes, UNITS } from './limit.js'
 import { bytesOf } from './mime.js'
 
-/** For one message, its own and those of the web apart. Four at once is what the daemon takes from a plugin. */
+/**
+ * For one message, its own and those of the web apart. `all` counts what was sent, picture or not; those on their way when it is
+ * reached still come. Four at once is what the daemon takes from a plugin.
+ */
 export const LIMIT = { count: 50, each: 5 * 1024 * 1024, all: 25 * 1024 * 1024, eachMs: 10_000, allMs: 45_000, atOnce: 4 }
 const MAX_SIDE = 12_000
 const MAX_POINTS = 40_000_000
@@ -76,17 +79,18 @@ export async function loadPictures(wanted, { fetchPublic, ask, put, got, signal,
   let later = false
   let stop = false
 
-  const bytesFor = async (w) => {
-    if (w.data !== undefined) return bytesOf(w.data)
-    const how = { signal: AbortSignal.any([end, AbortSignal.timeout(limit.eachMs)]), timeoutMs: limit.eachMs }
+  /** { bytes, ok }; none for what is not asked for. `ok`: it is an answer with the picture. */
+  const bytesFor = async (w, late) => {
+    if (w.data !== undefined) return { bytes: bytesOf(w.data), ok: true }
+    const how = { signal: AbortSignal.any([end, late]), timeoutMs: limit.eachMs }
     if (w.attachment) {
       if (w.size > limit.each) return null
       // In base64, and the JSON around it.
       const answer = await ask(w.attachment, { ...how, units: UNITS.attachment, maxBytes: Math.ceil(limit.each * 1.4) })
-      return typeof answer?.data === 'string' ? bytesOf(answer.data) : null
+      return typeof answer?.data === 'string' ? { bytes: bytesOf(answer.data), ok: true } : null
     }
     const answer = await fetchPublic(w.web, { ...how, maxBytes: limit.each })
-    return answer.status === 200 ? answer.bytes : null
+    return { bytes: answer.bytes, ok: answer.status === 200 }
   }
 
   const one = async (w) => {
@@ -95,15 +99,19 @@ export async function loadPictures(wanted, { fetchPublic, ask, put, got, signal,
       later = true
       return void failed.push(w.id)
     }
+    const late = AbortSignal.timeout(limit.eachMs)
     try {
-      const bytes = await bytesFor(w)
-      const picture = bytes && bytes.length <= limit.each ? pictureOf(bytes) : null
+      const { bytes, ok } = (await bytesFor(w, late)) ?? {}
+      left -= bytes?.length ?? 0
+      const picture = ok && bytes && bytes.length <= limit.each ? pictureOf(bytes) : null
       if (!picture) return void failed.push(w.id)
-      if ((left -= bytes.length) < 0) return void rest++
+      if (left < 0) return void rest++
       const ref = await put(bytes, picture.type)
       if (!signal.aborted) got(w.id, { ref, width: picture.width, height: picture.height })
     } catch (e) {
       failed.push(w.id)
+      // Stopped for its size, or cut off: how much of it came nobody says.
+      if (late.aborted || e?.code === 'timeout' || e?.reason === 'tooBig' || e?.kind === 'bad') left -= limit.each
       // The daemon's limit for a minute, or Gmail's: the others would be refused too.
       if (e?.reason === 'rate' || e?.kind === 'busy') stop = true
       // What is refused for its address, its size or its type will be again.

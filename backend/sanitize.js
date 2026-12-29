@@ -424,6 +424,9 @@ export function sanitize(html, { cid = () => null, mark = 'p', work = new Work()
 
     const s = { ...style }
     if (isPart(name)) delete s.display
+    // Done to the letters here, so that the page and an agent have the same ones.
+    const letters = s['text-transform']
+    delete s['text-transform']
     // The sign of a list's point is made here, a number or a dot, for the page and for an agent alike. No other kind of number: those
     // are letters, and with a list for each word they would say what its sender likes. One that shows no sign has none for either.
     let sign = signOf(s['list-style-type'])
@@ -440,6 +443,7 @@ export function sanitize(html, { cid = () => null, mark = 'p', work = new Work()
     const inline = s.display === 'inline' || (INLINE.has(name) && !s.display)
     const inner = { ...x, em: size, at: isPart(name) && !isCell(name) ? name : '', link: x.link || Boolean(web) }
     inner.mono ||= MONO.has(n.name)
+    if (letters) inner.letters = letters
     if (name === 'ul' || name === 'ol') {
       inner.list = { n: (name === 'ol' && whole(attr(n, 'start'), MAX_SIGN + 1)) || 1, sign: sign ?? (name === 'ol' ? '1.' : '•') }
       // The room for the signs is in the points.
@@ -560,7 +564,7 @@ export function sanitize(html, { cid = () => null, mark = 'p', work = new Work()
 
   function textNode(raw, x) {
     if (x.em <= HIDDEN_SIZE) return []
-    const text = blank.text(visible(raw), { keep: x.keep, size: x.size, line: x.size * x.height })
+    const text = blank.text(written(visible(raw), x.letters), { keep: x.keep, size: x.size, line: x.size * x.height })
     if (!text) return []
     const says = /\S/.test(text)
     if (left-- <= 0) {
@@ -660,6 +664,8 @@ export function sanitize(html, { cid = () => null, mark = 'p', work = new Work()
     return [{ t: 'img', a }]
   }
 }
+
+const written = (text, letters) => (letters === 'uppercase' ? text.toUpperCase() : letters === 'lowercase' ? text.toLowerCase() : text)
 
 /** A picture with a side below this shows no words, so nobody is told any. */
 const SMALL = 24
