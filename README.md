@@ -3,11 +3,28 @@
 A plugin for [agentloft](https://github.com/BronOS/agentloft): it gives the unread mail of one Gmail account to Inbox, and shows a mail
 when you open it there. It marks mail read or unread, and does nothing else to it.
 
-It signs in with a Google app of your own. After you install it, Settings › Plugins › Gmail has the steps for making one. The sign-in is
-kept sealed by agentloft; mail is fetched from Google by the plugin on your computer and goes nowhere else, unless you send it to an agent
-yourself. Pictures on the web are not loaded until you press Show pictures.
+Mail is fetched from Google by the plugin on your computer and goes nowhere else, unless you send it to an agent yourself. The sign-in is
+kept sealed by agentloft. Pictures on the web are not loaded until you press Show pictures.
 
-It is installed as any plugin: Settings › Plugins, from a git tag, or from a folder for working on it.
+It needs agentloft 0.6.0 or newer, and Inbox to list the mail. It is installed as any plugin: Settings › Plugins, from a git tag, or from a folder for working on it.
+
+## Setting it up
+
+Google lets a program into your mail only through an app that is registered there, so you make one of your own, once. It takes about ten
+minutes. Settings › Plugins › Gmail has the same steps, with a link to each of Google's pages:
+
+1. Make a project in the Google Cloud console. Any name will do.
+2. Turn on the Gmail API in that project.
+3. Register the app: a name without "Google" or "Gmail" in it, your email address, and External as the audience.
+4. Set it to "In production". While it says "Testing", Google ends every sign-in after 7 days. An app that only you use needs no verification.
+5. Make a client of the type Desktop app. Copy its client ID and its client secret into Settings › Plugins › Gmail and save each. Google shows
+   the secret only once.
+6. Press Sign in there. Google warns that it has not verified the app. It is your own, so choose Advanced, then "Go to" and its name, and
+   allow it to use Gmail.
+
+If you made a Desktop app client for Gmail before, for another program, you can use it again: save its ID and secret, and start at step 6.
+
+To take the access back, press Sign out in the same place, or remove the app in your Google account.
 
 ## Tests
 
