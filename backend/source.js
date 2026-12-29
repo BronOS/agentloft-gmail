@@ -140,7 +140,10 @@ export class Source {
     this.#keep = new Keep({ store: storage, time, warn })
     this.#feed = new Feed({ emit, time, state: { state: 'signedOut', text: '', at: null } })
     this.#marks = new Marks({
-      send: (id, read) => this.#fourMarks(() => this.#ask('setUnread', { thread: id, unread: !read }, { ceiling: CEILING.mark })),
+      send: (id, read) => {
+        const owner = this.#owner
+        return this.#fourMarks(() => this.#ask('setUnread', { thread: id, unread: !read }, { owner, ceiling: CEILING.mark }))
+      },
       done: (id, read) => {
         const kept = this.#box.get(id)
         if (kept) this.#box.set(id, { ...kept, read })
@@ -299,6 +302,11 @@ export class Source {
     }
     // Switched off, signed out or answered meanwhile.
     if (!there()) return null
+    // The list has not heard of it yet, or this answer is an old one.
+    if (keptOf({ ...thread, id }, '')?.rev !== rev) {
+      this.#recheck(id)
+      return null
+    }
     return { rev, ...textsOf(thread) }
   }
 
@@ -312,18 +320,20 @@ export class Source {
 
   /** A thread with its text, as Gmail answers it. */
   whole(id) {
-    const how = { ceiling: CEILING.text, units: UNITS.wholeThread, maxBytes: TEXT.bytes, timeoutMs: TEXT.timeoutMs }
+    const how = { owner: this.#owner, ceiling: CEILING.text, units: UNITS.wholeThread, maxBytes: TEXT.bytes, timeoutMs: TEXT.timeoutMs }
     return this.#own(() => this.#oneText(() => this.#ask('thread', { thread: id, full: true }, how)))
   }
 
   /** The same without its text: which messages there are. */
   outline(id) {
-    return this.#own(() => this.#ask('thread', { thread: id }, { ceiling: CEILING.text }))
+    const owner = this.#owner
+    return this.#own(() => this.#ask('thread', { thread: id }, { owner, ceiling: CEILING.text }))
   }
 
   /** The bytes of a part, in base64: `args` as the route takes them. */
   attachment(args, options) {
-    return this.#own(() => this.#ask('attachment', args, { ceiling: CEILING.text, ...options }))
+    const owner = this.#owner
+    return this.#own(() => this.#ask('attachment', args, { owner, ceiling: CEILING.text, ...options }))
   }
 
   // The list
@@ -641,11 +651,15 @@ export class Source {
         this.#o.mails?.seen(id, thread)
         const had = this.#box.get(id)
         if (!kept) return this.#doubts.failed(id, history)
+        // Gmail may know of more than its list did, and at the next look of less: that is no news.
+        kept.said = String(thread.historyId ?? '')
+        const old = isOlder(kept.said, history) || isOlder(kept.said, had?.said ?? '')
+        const best = old && had ? had : kept
         if (!this.#marks.believes(id, beat)) {
-          this.#box.set(id, { ...kept, read: had?.read ?? kept.read })
+          this.#box.set(id, { ...best, read: had?.read ?? kept.read })
           this.#recheck(id)
-        } else if (isOlder(thread.historyId, history) && this.#doubts.tries(id) < OLD_ANSWERS) {
-          this.#box.set(id, { ...(had ?? kept), history: '' })
+        } else if (old && this.#doubts.tries(id) < OLD_ANSWERS) {
+          this.#box.set(id, { ...best, history: '' })
           this.#doubts.failed(id, history)
         } else {
           this.#box.set(id, kept)
@@ -682,21 +696,25 @@ export class Source {
     this.#setProblem(why)
   }
 
-  /** One call to Gmail for this account, when the pace has room for it. */
-  async #ask(name, args, { ceiling, units = UNITS[name], signal, ...options }) {
+  /** One call to Gmail, when the pace has room for it. `owner`: whose it is, when it had to wait for its turn: nobody else's. */
+  async #ask(name, args, { ceiling, units = UNITS[name], signal, owner = this.#owner, ...options }) {
     const { account } = this.#o
-    const owner = this.#owner
-    const held = this.#pace.held()
-    if (held) throw new GmailError('busy', 'Gmail asks to wait.', { retryMs: held })
+    const here = () => {
+      if (!owner || account.owner !== owner || this.#owner !== owner) throw cancelled()
+    }
+    const may = () => {
+      here()
+      const held = this.#pace.held()
+      if (held) throw new GmailError('busy', 'Gmail asks to wait.', { retryMs: held })
+    }
+    may()
     try {
       await this.#pace.room(units, ceiling, signal)
     } catch {
       throw cancelled()
     }
-    const here = () => {
-      if (!owner || account.owner !== owner || this.#owner !== owner) throw cancelled()
-    }
-    here()
+    // It may have asked for that while this one waited.
+    may()
     // For the word about this minute that is kept.
     this.#unkept = true
     this.#keepLatch.wake()

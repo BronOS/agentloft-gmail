@@ -14,6 +14,7 @@
 
 import { call, GmailError, ofOne } from './http.js'
 import { AUTH_URL, TOKEN_URL } from './google.js'
+import { background } from './limit.js'
 import { say } from './words.js'
 
 /**
@@ -28,6 +29,9 @@ const LEFT = 'signedOut'
 const EARLY_MS = 60_000
 /** How long the daemon gets to let go of a sign-in given up, before the next one. */
 const LET_GO_MS = 100
+/** A sign-out that is not finished is tried again after so long, then longer each time. */
+const LEAVE_MS = 5_000
+const LEAVE_MAX_MS = 60_000
 
 /** Why the daemon's oauth refused, as our reasons. */
 const AT_SIGN_IN = {
@@ -74,7 +78,8 @@ const accessOf = (token) => ({ token: token.accessToken, until: Date.parse(token
 export class Account {
   /**
    * { clientId, grant?, email?, owner?, ended? }: as kept in the secret store. `owner` is a mark of its own for whose list of
-   * mail is kept (keep.js): the same one for as long as the person signs in to one address, and without a meaning elsewhere.
+   * mail is kept (keep.js), without a meaning elsewhere. It stays while the sign-in does, and over a new one to the same address
+   * while the earlier one still lived. After that nobody can say it is the same mailbox: an address may be given to somebody else.
    */
   #record = null
   /** Aborted when `#record` is no longer the account. */
@@ -90,8 +95,11 @@ export class Account {
   /** What the secret store still needs: to be read once, a sign-out to be finished, the record to be written. */
   #unread = true
   #leaving = false
+  /** Whether `#leaveOn` runs. */
+  #trying = false
   #unsaved = false
   #line = Promise.resolve()
+  #own = background()
   #clientId = ''
   #hasClient = false
   /** The client Google, or a look at it, did not take: another one is worth a new try. */
@@ -161,6 +169,7 @@ export class Account {
         return true
       } catch {
         this.#problem = this.#leaving ? 'leaving' : 'locked'
+        if (this.#leaving) void this.#leaveOn()
         return false
       }
     })
@@ -184,6 +193,17 @@ export class Account {
     await storage.delete(LEFT)
     this.#leaving = false
     this.#unsaved = false
+  }
+
+  /** Goes on with a sign-out that could not be finished: while not even its mark is written, a restart would undo it. */
+  async #leaveOn() {
+    if (this.#trying) return
+    this.#trying = true
+    for (let ms = LEAVE_MS; this.#leaving; ms = Math.min(2 * ms, LEAVE_MAX_MS)) {
+      await this.#own(() => this.#o.wait(ms))
+      if (this.#leaving && (await this.#own(() => this.#open()))) this.#o.changed()
+    }
+    this.#trying = false
   }
 
   /** The settings, now and after each change. */
@@ -307,7 +327,7 @@ export class Account {
     const kept = await this.#inLine(async () => {
       if (turn !== this.#turn) return false
       earlier = this.#record
-      record.owner = earlier?.owner && record.email && earlier.email === record.email ? earlier.owner : this.#o.mark()
+      record.owner = earlier?.grant && record.email && earlier.email === record.email ? earlier.owner : this.#o.mark()
       try {
         await secrets.set(RECORD, JSON.stringify(record))
       } catch {

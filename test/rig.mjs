@@ -15,6 +15,8 @@ export function rig({ kept = null, marks = new Map(), clientId = ID, secret = SE
     /** `ctx.storage`, which outlives a stop as the secret store does. */
     marks,
     locked: false,
+    /** `ctx.storage` takes nothing. */
+    full: false,
     now: Date.parse('2026-12-28T12:00:00Z'),
     /** Sign-ins asked of the daemon: { provider, signal, yes(token), no(reason) }. */
     asked: [],
@@ -63,7 +65,10 @@ export function rig({ kept = null, marks = new Map(), clientId = ID, secret = SE
     },
     storage: {
       get: async (k) => (r.marks.has(k) ? { value: r.marks.get(k), revision: 1 } : null),
-      set: async (k, v) => void r.marks.set(k, v),
+      set: async (k, v) => {
+        if (r.full) throw new Error('full')
+        r.marks.set(k, v)
+      },
       delete: async (k) => void r.marks.delete(k),
     },
     oauth: {
@@ -80,7 +85,8 @@ export function rig({ kept = null, marks = new Map(), clientId = ID, secret = SE
     call: (name, args, o) => (r.called.push({ name, args, token: o.token }), r.gmail(o.token, name, o.signal, args, o)),
     now: () => r.now,
     mark: () => `O-${++r.owners}`,
-    wait: async (ms) => void r.waited.push(ms),
+    // The short one is over at once; a long one when the test says so.
+    wait: (ms) => (r.waited.push(ms), ms > 1_000 ? new Promise((go) => (r.wake = go)) : Promise.resolve()),
   })
   r.status = () => r.account.status()
   r.begin = async () => {

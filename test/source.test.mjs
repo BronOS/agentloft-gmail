@@ -697,6 +697,77 @@ test('a mark that waits for its turn is never sent for another account', limit, 
   assert.ok(!w.r.called.slice(before).some((c) => c.name === 'setUnread'))
 })
 
+test('a mark behind four that Gmail’s minute holds up is not sent for another account either', limit, async () => {
+  const names = Array.from({ length: 7 }, (_, n) => `t${n}`)
+  const w = world({ mailbox: box(...names.map((id, n) => thread(id, { ago: n + 1, labels: unread }))) })
+  await w.begin()
+  await w.calm()
+  const held = gate()
+  w.before = ({ name }) => (name === 'modify' ? held : undefined)
+  const marks = names.map((id) => w.source.setRead({ ids: [id], read: true }))
+  await w.settle()
+  assert.equal(w.count('modify'), 4)
+  await w.r.account.signIn()
+  w.r.gmail = async () => ({ emailAddress: 'mira@harbor.example' })
+  w.r.asked.at(-1).yes(w.r.token('AT-none', { grant: 'G-9' }))
+  await w.settle()
+  const before = w.r.called.length
+  held.open()
+  for (const m of await Promise.all(marks)) assert.deepEqual(m.refused.map((x) => x.reason), ['signedOut'])
+  await w.settle()
+  assert.ok(!w.r.called.slice(before).some((c) => c.name === 'setUnread'))
+})
+
+test('what waits for room in the minute does not go out once Gmail asks to be left alone', limit, async () => {
+  const w = world({ mailbox: box(...Array.from({ length: 100 }, (_, n) => thread(`t${n}`, { ago: n + 1 }))) })
+  await w.begin()
+  const texts = Array.from({ length: 12 }, (_, n) => w.source.content({ id: `t${n}`, rev: `t${n}` }).catch((e) => e))
+  await w.settle()
+  const at = w.asked.length
+  assert.ok(w.count('whole') < 12)
+  w.source.hold(10 * MINUTE)
+  await w.pass(9 * MINUTE)
+  assert.equal(w.asked.length, at)
+  assert.ok((await Promise.all(texts)).some((e) => e.reason === 'busy' && e.retryMs > 0))
+})
+
+test('a text of a mail that is another by now is not given under the old number', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  w.mailbox.put({ id: 'a', messages: [message('a', { ago: 10 }), message('a2', { ago: 0 })] })
+  assert.equal(await w.source.content({ id: 'a', rev: 'a' }), null)
+  // And the list hears of it before its next look is due.
+  await w.pass(11_000)
+  assert.equal(w.item('a').rev, 'a2')
+  assert.equal((await w.source.content({ id: 'a', rev: 'a2' })).parts.length, 2)
+})
+
+test('Gmail knows of a mail, and at the next look of less: the item does not go back', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  const copies = [w.mailbox.copy()]
+  const more = (n) => w.mailbox.put({ id: 'a', messages: ['a', 'a2', 'a3', 'a4'].slice(0, n).map((id, k) => message(id, { ago: 4 - k })) })
+  for (const n of [2, 3, 4]) {
+    more(n)
+    copies.push(w.mailbox.copy())
+  }
+  // [what the list says, what the thread is], look after look.
+  let step = [1, 3]
+  w.before = async ({ name, url, init }) => copies[name === 'thread' ? step[1] : step[0]].answer(url, init)
+  const revs = []
+  w.onEmit = (_, event, data) => void (event === 'items' && revs.push(...data.items.map((i) => i.rev)))
+  for (step of [[1, 3], [2, 2], [3, 3]]) {
+    w.source.again()
+    await w.pass(5_000)
+  }
+  await w.calm()
+  assert.deepEqual([revs, w.item('a').rev], [['a4'], 'a4'])
+  assert.ok(!('said' in w.item('a')))
+  agrees(w)
+})
+
 test('a text that waits for its turn in a full minute is not asked for another account', limit, async () => {
   const mailbox = box(...Array.from({ length: 100 }, (_, n) => thread(`t${n}`, { ago: n + 1 })))
   const w = world({ mailbox })

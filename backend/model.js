@@ -225,7 +225,7 @@ export const isKept = (k) =>
   Array.isArray(k.labels)
 
 /** The feed's item. `names`: the person's own labels, by id. */
-export function itemOf({ history: _, labels, ...kept }, { read, place, names }) {
+export function itemOf({ history: _, said: __, labels, ...kept }, { read, place, names }) {
   const item = { ...kept, read, place: clean(place, MAX.place) }
   const own = new Set(labels.map((l) => clean(NAMES[l] ?? names.get(l), MAX.label)).filter((l) => l && l !== item.place))
   if (own.size) item.labels = [...own].slice(0, MAX.labels)

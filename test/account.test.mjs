@@ -282,6 +282,24 @@ test('a sign-out with the store locked is not undone: by Check again, by Sign in
   assert.equal(kept.status().state, 'signedIn')
 })
 
+test('a sign-out nothing of which could be written goes on by itself', limit, async () => {
+  const r = rig({ kept: { clientId: ID, grant: 'G-1', email: 'sam@harbor.example' } })
+  await r.begin()
+  r.locked = r.full = true
+  await r.account.signOut()
+  await settle()
+  assert.deepEqual([why(r), r.marks.size, r.waited], ['leaving', 0, [5_000]])
+  // The mark at least, once the storage takes it: a restart does not undo the sign-out any more.
+  r.full = false
+  r.wake()
+  await settle()
+  assert.deepEqual([[...r.marks], r.waited], [[['signedOut', true]], [5_000, 10_000]])
+  r.locked = false
+  r.wake()
+  await settle()
+  assert.deepEqual([why(r), r.forgotten, r.kept, r.marks.size, r.waited.length], [null, ['G-1'], null, 0, 2])
+})
+
 /** A promise to be settled by hand. */
 const gate = () => {
   const g = {}
@@ -491,7 +509,7 @@ test('every problem has words that say what to do, and leads only to Google’s 
   assert.equal(say('never heard of').title, say('failed').title)
 })
 
-test('whose list of mail it is: one mark for an address, over what Google ends; none after Sign out', limit, async () => {
+test('whose list of mail it is: one mark while the sign-in lives, another after it ended; none after Sign out', limit, async () => {
   const r = rig()
   assert.equal(r.account.owner, undefined, 'nobody knows yet')
   await r.begin()
@@ -505,15 +523,17 @@ test('whose list of mail it is: one mark for an address, over what Google ends; 
   await r.account.check()
   assert.deepEqual([r.account.owner, r.account.signedIn, why(r)], ['O-1', false, 'ended'])
   const later = r.again()
+  later.owners = 1
   await later.begin()
-  assert.equal(later.account.owner, 'O-1')
+  assert.equal(later.account.owner, 'O-1', 'the list stays until there is a new sign-in')
   await later.signIn({ grant: 'G-2' })
-  assert.equal(later.account.owner, 'O-1', 'the same address')
+  assert.equal(later.account.owner, 'O-2', 'the address may be somebody else’s by now')
+  await later.signIn({ grant: 'G-3' })
+  assert.equal(later.account.owner, 'O-2', 'the same address, and the earlier sign-in still lived')
 
   later.gmail = async () => ({ emailAddress: 'mira@harbor.example' })
-  later.owners = 1
-  await later.signIn({ grant: 'G-3' })
-  assert.equal(later.account.owner, 'O-2', 'another one')
+  await later.signIn({ grant: 'G-4' })
+  assert.equal(later.account.owner, 'O-3', 'another one')
   // Gone at the press, not only once the store has let go of it.
   later.changed = () => (later.seen ??= later.account.owner)
   await later.account.signOut()

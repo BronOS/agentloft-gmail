@@ -19,10 +19,12 @@ function partOf(id) {
 }
 
 export class Keep {
-  /** What is written: by part, { key, json }. */
+  /** What is written: by part, { key, json }; no `json` for one that could not be read. */
   #parts = new Map()
   /** The head is one written or taken up here, not somebody else's. */
   #mine = false
+  /** The head could not be read: there may be a list. */
+  #blind = false
   /** Parts of a writing that failed. They go before the next one, so that however many fail, one lot is left. */
   #stray = new Set()
   #warned = false
@@ -44,12 +46,13 @@ export class Keep {
   load(owner) {
     return this.#inLine(async () => {
       this.#parts.clear()
-      this.#mine = false
+      this.#mine = this.#blind = false
       const { store } = this.#o
       let head
       try {
         head = (await store.get(HEAD))?.value
       } catch {
+        this.#blind = true
         this.#o.warn('The kept list cannot be read.')
         return null
       }
@@ -62,8 +65,15 @@ export class Keep {
       const read = await Promise.all(
         head.parts.map(async (key, n) => {
           if (typeof key !== 'string') return []
-          const entries = (await store.get(key).catch(() => null))?.value
-          // Unreadable: Gmail is asked for those again.
+          let entries
+          try {
+            entries = (await store.get(key))?.value
+          } catch {
+            // It stays, and may be read at the next start.
+            this.#parts.set(n, { key })
+            return []
+          }
+          // Broken: Gmail is asked for those again.
           if (!Array.isArray(entries)) return []
           this.#parts.set(n, { key, json: JSON.stringify(entries) })
           return entries
@@ -74,10 +84,14 @@ export class Keep {
     })
   }
 
-  /** Keeps a list. `still` is asked before each write: once the account is another, nothing more of it is written. */
+  /**
+   * Keeps a list. `still` is asked before each write: once the account is another, nothing more of it is written. What could not be read
+   * stays until there is something to put in its place.
+   */
   save(head, entries, still) {
     return this.#inLine(async () => {
       const { store } = this.#o
+      if (this.#blind && !entries.length) return true
       const parts = Array.from({ length: PARTS }, () => [])
       for (const e of entries) parts[partOf(e.id)].push(e)
       const next = new Map()
@@ -92,7 +106,7 @@ export class Keep {
         for (const [n, list] of parts.entries()) {
           const had = this.#parts.get(n)
           const json = JSON.stringify(list)
-          if (had?.json === json) next.set(n, had)
+          if (had?.json === json || (had && !had.json && !list.length)) next.set(n, had)
           else {
             if (had) old.push(had.key)
             if (!list.length) continue
@@ -115,6 +129,7 @@ export class Keep {
       this.#warned = false
       this.#parts = next
       this.#mine = true
+      this.#blind = false
       for (const key of old) await store.delete(key).catch(() => {})
       return true
     })
@@ -127,7 +142,7 @@ export class Keep {
   async drop() {
     await this.#inLine(() => {
       this.#parts.clear()
-      this.#mine = false
+      this.#mine = this.#blind = false
     })
     const { store, time, warn } = this.#o
     for (let failed = 0; ; failed++) {

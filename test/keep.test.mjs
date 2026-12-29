@@ -46,6 +46,31 @@ test('a part that is lost or broken costs its entries alone', async () => {
   assert.equal((await keep(r).load('O')).entries.length, 64 - lost)
 })
 
+test('one reading that fails loses nothing: it is there at the next start, whatever is kept meanwhile', async () => {
+  for (const what of ['list', 'part/']) {
+    const r = rig()
+    await keep(r).save({ owner: 'O' }, entries(64), always)
+    let once = true
+    r.store.fail = (op, key) => {
+      if (op === 'get' && key.startsWith(what) && once) throw ((once = false), new Error('busy'))
+    }
+    const k = keep(r)
+    const got = (await k.load('O'))?.entries ?? []
+    assert.ok(!once && got.length < 64, what)
+    // Gmail is out of reach: what is here is kept, and that is less.
+    assert.equal(await k.save({ owner: 'O' }, got, always), true)
+    assert.equal((await keep(r).load('O')).entries.length, 64, what)
+    // It answers: what it says takes the place of what could not be read, and of that nothing is left behind.
+    once = true
+    const next = keep(r)
+    await next.load('O')
+    await next.save({ owner: 'O' }, entries(64, { n: 'new' }), always)
+    const last = await keep(r).load('O')
+    assert.deepEqual([last.entries.length, last.entries.every((e) => e.n === 'new')], [64, true], what)
+    assert.deepEqual([...r.store.data.keys()].filter((x) => x.startsWith('part/')).sort(), last.head.parts.filter(Boolean).sort(), what)
+  }
+})
+
 test('the account changes in the middle of a writing: nothing more of the old one is written, and nothing stays', async () => {
   const r = rig()
   const k = keep(r)
