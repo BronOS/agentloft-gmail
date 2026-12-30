@@ -10,7 +10,7 @@ import {
   standInSessions, test, topTab, untilHosts, type BrowserContext, type Client, type Frame, type Page, type PluginId, type ProjectId,
 } from './agentloft.ts'
 import { CLIENT, GMAIL, googleDaemon, type GoogleDaemon } from './google.ts'
-import { ATTACHMENTS, FORWARDED, hostile, NEWSLETTER, PLAIN, SEVERAL, TALL, thread, WIDE } from './mails.ts'
+import { ATTACHMENTS, FORWARDED, hostile, lamps, NEWSLETTER, PLAIN, SEVERAL, TALL, thread, WIDE } from './mails.ts'
 
 // No pictures in a trace on a Mac, as in playwright.config.ts, which this replaces.
 test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: process.platform !== 'darwin' } })
@@ -130,6 +130,9 @@ test('a mail in an overlay: what it says, a note on its words and a comment on t
   await expect(mail(page).getByRole('list', { name: 'Attached' }).getByRole('listitem')).toHaveText(['run-812.log47 KB', 'Retry plan.pdf1.3 MB'])
   await expect(mail(page).getByText('Is the deploy still on for today?')).toBeHidden()
   await shots(page, '1-plain')
+  // Off the link that came under it, whose address is said over the page and in none of its parts.
+  await page.mouse.move(0, 0)
+  await expect(mail(page).locator('#goes')).toBeHidden()
   const { violations } = await new AxeBuilder({ page }).include('.ovl').analyze()
   expect(violations).toEqual([])
 
@@ -155,13 +158,17 @@ test('a mail in an overlay: what it says, a note on its words and a comment on t
   expect(after).toContain('On the whole item: Draft an answer\n\n1. > the retry of the payments\n   Note: Is it in master?')
 })
 
-test('a conversation in a tab: the newest open, the others folded; notes go from there too', async ({ context, page }) => {
+test('a conversation in a tab: what is new in a box below the others; notes go from there too', async ({ context, page }) => {
   await signedIn(context, page)
   const f = await open(page, SPRING, 'tab')
   await expect(topTab(page, SPRING)).toHaveAttribute('aria-selected', 'true')
   await expect(mail(page).locator('.msg')).toHaveCount(3)
   await expect(mail(page).getByText('Changed, thank you.')).toBeVisible()
-  await expect(mail(page).getByText('here are the prices for the').first()).toBeHidden()
+  await expect(mail(page).locator('#count')).toHaveText('3 messages with Mira Lang')
+  await expect(mail(page).locator('#read .who')).toHaveText(['Mira Lang', 'You'])
+  await expect(mail(page).getByText('here are the prices for the').first()).toBeVisible()
+  await expect(mail(page).getByRole('region', { name: '1 new message' }).locator('.who')).toHaveText(['Mira Lang'])
+  await expect(mail(page).locator('#older')).toBeHidden()
   // Its own picture shows without a press.
   await expect(mail(page).getByRole('img', { name: 'Harbor' })).toHaveJSProperty('naturalWidth', 96)
   await expect(mail(page).getByText('Show picture')).toHaveCount(0)
@@ -179,7 +186,6 @@ test('a conversation in a tab: the newest open, the others folded; notes go from
   expect(there.url()).toBe('https://evil.example/contract')
   await there.close()
 
-  await mail(page).locator('summary', { hasText: 'Mira Lang' }).click()
   await selectText(page, f, 'Could you check the shipping?')
   await addNote(page).click()
   await page.getByRole('group', { name: 'New note' }).getByRole('textbox').fill('Did I?')
@@ -189,7 +195,7 @@ test('a conversation in a tab: the newest open, the others folded; notes go from
   await send(page).click()
   await expect.poll(() => standInSessions(g.daemon).length).toBe(before + 1)
   await expect.poll(got).toHaveLength(1)
-  expect(got()[0]).toMatch(/Message 1 of 3, folded on the page until it is opened[\s\S]*Message 3 of 3 -----\nFrom: Mira Lang/)
+  expect(got()[0]).toMatch(/Message 1 of 3 -----[\s\S]*Message 3 of 3 -----\nFrom: Mira Lang/)
   expect(got()[0]).toContain('https://docs.harbor.example/contract <https://evil.example/contract>')
   expect(got()[0]).toContain('On the whole item: Sum it up\n\n1. > Could you check the shipping?\n   Note: Did I?')
 
@@ -205,6 +211,60 @@ test('a conversation in a tab: the newest open, the others folded; notes go from
   const inGmail = await gmail
   await inGmail.waitForURL('https://mail.google.com/mail/?authuser=sam%40harbor.example#all/19c0')
   await inGmail.close()
+})
+
+test('what was unread when it was opened stays in its box after Mark read; what was read before folds', async ({ context, page }) => {
+  await signedIn(context, page)
+  g.gmail({ ...mails(), threads: [...mails().threads, lamps()] })
+  const title = 'Re: The lamps and the blankets'
+  await listed(page, title)
+  // A tab, for the overlays of these tests are as many as a plugin may open in a minute.
+  const f = await open(page, title, 'tab')
+  await expect(mail(page).locator('#count')).toHaveText('6 messages with Mira Lang and Tom Hale')
+  const box = mail(page).getByRole('region', { name: '2 new messages' })
+  await expect(box.locator('.who')).toHaveText(['Mira Lang', 'Tom Hale'])
+  await expect(box.locator('.to')).toHaveText(['to you and Tom Hale', 'to Mira Lang and you'])
+  await expect(box.getByText('the mill agreed.')).toBeVisible()
+  await expect(mail(page).locator('#read .who')).toHaveText(['You', 'Mira Lang'])
+  await shots(page, '13-conversation')
+  const { violations } = await new AxeBuilder({ page }).include('.pane.view').analyze()
+  expect(violations).toEqual([])
+
+  // A note on what is folded stays at its words, and beside them.
+  const older = mail(page).getByText('2 older messages')
+  await expect(older).toHaveCSS('cursor', 'pointer')
+  await older.click()
+  await selectText(page, f, 'The lamp should stay at €120')
+  await addNote(page).click()
+  await page.getByRole('group', { name: 'New note' }).getByRole('textbox').fill('Did we?')
+  await page.keyboard.press('Enter')
+  const number = mail(page).locator('.al-note-numbers button')
+  await expect(number).toHaveText(['1'])
+  const face = await mail(page).locator('.face').first().boundingBox()
+  expect((await number.boundingBox())!.x + (await number.boundingBox())!.width).toBeLessThanOrEqual(face!.x)
+  await shots(page, '14-unfolded-with-notes')
+  await older.click()
+  await expect(number).toBeHidden()
+
+  await header(page, 'Mark read').click()
+  await expect(header(page, 'Mark unread')).toBeVisible()
+  await expect(box.locator('.who')).toHaveCount(2)
+  // Loaded anew it is still the same opening.
+  await page.reload()
+  await expect(box.locator('.who')).toHaveCount(2)
+  await page.setViewportSize({ width: 620, height: 860 })
+  await shots(page, '15-conversation-narrow')
+  await page.setViewportSize({ width: 1280, height: 860 })
+  // Closed and opened again there is nothing new.
+  await page.locator('.pane.view:visible').getByRole('button', { name: /^Close / }).first().click()
+  await expect(topTab(page, title)).toHaveCount(0)
+  await topTab(page, 'Test inbox').click()
+  await listed(page, `${title} (read)`)
+  await open(page, title, 'tab')
+  await expect(mail(page).locator('.msg')).toHaveCount(6)
+  await expect(mail(page).locator('#new')).toBeHidden()
+  await expect(mail(page).getByText('4 older messages')).toBeVisible()
+  await expect(mail(page).getByText('I can write to the customers.')).toBeVisible()
 })
 
 test('Mark read: an overlay closes, a tab stays; what Gmail refuses is said', async ({ context, page }) => {
@@ -447,7 +507,6 @@ test('a message that is read again as words alone is drawn again: the person see
   const heavy = `<style>${'*{color:red}'.repeat(5_000)}</style><p>Yes.</p>${'<i>x</i>'.repeat(3_000)}`
   g.gmail({ ...mails(), threads: [...mails().threads, thread('19e8', one, ...[9, 8, 7, 6].map((ago) => ({ ...one, id: `19e9${ago}`, ago, html: heavy })))] })
   await expect(mail(page).locator('.msg')).toHaveCount(5, { timeout: 100_000 })
-  await mail(page).locator('.msg > summary').first().click()
   await expect(mail(page).getByText('The hidden sentence.')).toBeVisible()
   await expect(mail(page).locator('.msg').first()).toContainText('shown as words alone')
 })

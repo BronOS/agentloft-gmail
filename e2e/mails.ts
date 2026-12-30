@@ -15,10 +15,10 @@ const attached = (filename: string, mimeType: string, size: number, id = `att-${
   headers: cid ? [{ name: 'Content-ID', value: `<${cid}>` }] : [],
   body: { size, attachmentId: id },
 })
-type Mail = { id: string; from: string; subject: string; ago: number; html?: string; text?: string; parts?: Part[]; labels?: string[]; snippet?: string }
+type Mail = { id: string; from: string; to?: string; cc?: string; subject: string; ago: number; html?: string; text?: string; parts?: Part[]; labels?: string[]; snippet?: string }
 
-function message(threadId: string, { id, from, subject, ago, html, text, parts = [], labels = ['INBOX', 'UNREAD'], snippet = 'The first words' }: Mail) {
-  const headers = Object.entries({ From: from, To: `Sam <${ME}>`, Subject: subject }).map(([name, value]) => ({ name, value }))
+function message(threadId: string, { id, from, to = `Sam <${ME}>`, cc, subject, ago, html, text, parts = [], labels = ['INBOX', 'UNREAD'], snippet = 'The first words' }: Mail) {
+  const headers = Object.entries({ From: from, To: to, ...(cc ? { Cc: cc } : {}), Subject: subject }).map(([name, value]) => ({ name, value }))
   const said = [...(text === undefined ? [] : [part('text/plain', text)]), ...(html === undefined ? [] : [part('text/html', html)])]
   const body = said.length === 1 ? said[0]! : { mimeType: 'multipart/alternative', parts: said }
   const payload = parts.length ? { mimeType: 'multipart/mixed', parts: [body, ...parts] } : body
@@ -97,6 +97,28 @@ export const SEVERAL = thread(
     parts: [attached('logo.png', 'image/png', 400, 'att-logo', 'logo@harbor')],
   },
 )
+
+const MIRA = 'Mira Lang <mira@harbor.example>'
+const TOM = 'Tom Hale <tom@harbor.example>'
+const SAM = `Sam Reed <${ME}>`
+const LAST = '<div>The grey blanket costs us more since November. Can we go up to €89 for both colours?</div>'
+/** A conversation of six, the last two unread; `long`: how many times as much each of those before says. */
+export const lamps = (long = 1) =>
+  thread(
+    '19c5',
+    ...[
+      { from: MIRA, to: `${SAM}, ${TOM}`, ago: 8_760, html: '<p>Hi Sam, here is the first price list for spring. Could you both look at it before the holidays?</p>', parts: [attached('spring-prices.xlsx', 'application/x-xlsx', 22_528)] },
+      { from: TOM, to: `${MIRA}, ${SAM}`, ago: 8_625, html: '<p>Looks good to me. The lamp should stay at €120, we promised that to Lantern Books.</p>' },
+      { from: SAM, to: `${MIRA}, ${TOM}`, ago: 7_020, labels: ['SENT'], html: `<p>The grey blanket costs us more since November. Can we go up to €89 for both colours?</p>${'<p>It is the wool, and the way from the mill to the pier.</p>'.repeat(long - 1)}` },
+      { from: MIRA, ago: 6_920, html: `<p>I think so. I will ask the wool mill first and change the table after that.</p>${'<p>They answer on Mondays, as a rule.</p>'.repeat(long - 1)}` },
+      {
+        from: MIRA, to: SAM, cc: TOM, ago: 160, labels: ['INBOX', 'UNREAD'],
+        html: `<p>Hi Sam,</p><p>the mill agreed. The new table:</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Item</th><th>Before</th><th>Now</th><th>In stock</th></tr><tr><td>Wool blanket, grey</td><td>€79</td><td>€89</td><td>112</td></tr><tr><td>Pier lamp</td><td>€120</td><td>€120</td><td>14</td></tr></table><p>Two things are open:</p><ul><li>who writes to the customers about the blankets</li><li>whether the lamp goes out before March</li></ul><p>Could you tell me by Friday? The printer needs the list on Monday.</p><p>Mira</p>${quote('On Wed, Sam', LAST)}`,
+        parts: [attached('spring-prices-2.xlsx', 'application/x-xlsx', 24_576), attached('label-lamp.pdf', 'application/pdf', 317_440)],
+      },
+      { from: TOM, to: `${MIRA}, ${SAM}`, ago: 115, labels: ['INBOX', 'UNREAD'], html: `<p>I can write to the customers. Sam, only the lamp is yours then.</p>${quote('On Mon, Mira', '<div>Two things are open: who writes to the customers about the blankets…</div>')}` },
+    ].map((m, i) => ({ labels: ['INBOX'], ...m, id: `19c5${i}`, subject: `${i ? 'Re: ' : ''}The lamps and the blankets` })),
+  )
 
 /** Passed on in Gmail: the same marks as an answer has around the older mail, but for its first line. */
 export const FORWARDED = thread('19e0', {

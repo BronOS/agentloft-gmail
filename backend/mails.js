@@ -5,10 +5,11 @@
 //   it costs nothing. Nothing of it is ever kept.
 // - What is shown stays shown when it can no longer be read, and the page says why. But for one thing: the mail of an account that
 //   was signed out, or of another one, is gone here at once.
+// - What was unread when the person opened a thread, or came since, is new on its page as long as that is open, whatever is marked.
 // - Pictures on the web are asked for only by `show`, for one message, which is the person's press in the page.
 
 import { whyFailed } from './account.js'
-import { documentOf, itemText, messagesOf } from './document.js'
+import { documentOf, itemText, messagesOf, placesOf, unreadOf } from './document.js'
 import { MINUTE } from './limit.js'
 import { loadPictures } from './pictures.js'
 import { isOlder } from './source.js'
@@ -35,7 +36,7 @@ const NOT_IN = {
 }
 
 export class Mails {
-  /** By thread id: { id, owner, doc, ids, trouble, failedAt, loading, stale, known, behind, listed, read, marking, unmarked, pictures, over, usedAt }. */
+  /** By thread id: { id, owner, doc, ids, places, trouble, failedAt, loading, stale, known, behind, listed, read, marking, unmarked, pictures, over, usedAt }. */
   #open = new Map()
   /** The pages, by instance: { id, page }. */
   #pages = new Map()
@@ -58,6 +59,8 @@ export class Mails {
   open(id, read) {
     const e = this.#entry(id, this.#o.account.owner)
     e.read ??= read
+    // One that is on a page already is only looked at again.
+    if (!this.#pagesOf(e).length) e.places = null
     if (e.trouble || !e.doc || e.stale) void this.#load(e)
   }
 
@@ -110,7 +113,7 @@ export class Mails {
     if (this.#notIn(e)) throw new Error(this.#notIn(e).title)
     if (!e.doc) await this.#load(e)
     if (!e.doc || this.#notIn(e)) throw new Error(e.trouble?.title ?? 'The mail could not be read.')
-    return itemText(e.doc)
+    return itemText(e.doc, this.#placesOf(e))
   }
 
   /** Marks the thread the other way. Answers what it is now, or null when Gmail did not do it, which its page then says. */
@@ -129,7 +132,10 @@ export class Mails {
     }
     e.marking = false
     if (refused) e.unmarked = { why: 'unmarked', title: `It is not marked ${read ? 'read' : 'unread'} in Gmail`, text: `${refused} Press Mark ${read ? 'read' : 'unread'} to try once more.` }
-    else e.read = read
+    else {
+      e.read = read
+      this.#marked(e)
+    }
     this.#label(e)
     this.#tell(e)
     return refused ? null : read
@@ -149,6 +155,8 @@ export class Mails {
     if (thread === null) return void this.#check(e)
     // An answer from before what is here.
     if (isOlder(String(thread.historyId ?? ''), e.doc.history)) return
+    const unread = unreadOf(thread)
+    for (const m of e.doc.messages) m.unread = unread.has(m.id)
     this.#compare(e, thread)
   }
 
@@ -159,7 +167,10 @@ export class Mails {
       const item = this.#o.source().item(e.id)
       const left = e.listed && !item
       e.listed = Boolean(item)
-      if (item && !e.marking) e.read = item.read
+      if (item && !e.marking && e.read !== item.read) {
+        e.read = item.read
+        this.#marked(e)
+      }
       this.#label(e)
       if (!this.#pagesOf(e).length) continue
       // Archived, or gone: the list does not say which.
@@ -173,7 +184,7 @@ export class Mails {
       const not = this.#notIn(e)
       if (not && not.why !== 'waiting') {
         e.over.abort()
-        Object.assign(e, { doc: null, ids: null, trouble: null, over: new AbortController() })
+        Object.assign(e, { doc: null, ids: null, places: null, trouble: null, over: new AbortController() })
         e.pictures.clear()
       } else if (!not && !e.doc && !e.trouble && this.#pagesOf(e).length) void this.#load(e)
       this.#label(e)
@@ -192,7 +203,7 @@ export class Mails {
       e = undefined
     }
     if (!e) {
-      e = { id, owner, doc: null, ids: null, trouble: null, failedAt: 0, loading: null, stale: false, listed: Boolean(this.#o.source().item(id)), pictures: new Map(), over: new AbortController() }
+      e = { id, owner, doc: null, ids: null, places: null, trouble: null, failedAt: 0, loading: null, stale: false, listed: Boolean(this.#o.source().item(id)), pictures: new Map(), over: new AbortController() }
       this.#open.set(id, e)
     }
     e.usedAt = this.#o.time.steady()
@@ -223,7 +234,7 @@ export class Mails {
       if (this.#notIn(e)) return
       const thread = await this.#o.source().whole(e.id)
       if (signal.aborted) return
-      const doc = documentOf(thread)
+      const doc = documentOf(thread, this.#o.account.status().email ?? '')
       // An answer from before what a look has seen already: asked for once more a little later (`shown`).
       e.behind = Boolean(doc) && isOlder(doc.history, e.known ?? '')
       if (e.behind) e.failedAt = this.#o.time.steady()
@@ -317,6 +328,19 @@ export class Mails {
     this.#tell(e)
   }
 
+  /** Its messages after a mark, which is on all of them at once. A look that has read them says it of each (`seen`). */
+  #marked(e) {
+    const { messages = [] } = e.doc ?? {}
+    if (e.read || !messages.some((m) => m.unread)) for (const m of messages) m.unread = !e.read && !m.sent
+  }
+
+  /** Where the page has each message (document.js). What comes while it is open is never folded, and nothing there changes its place. */
+  #placesOf(e) {
+    if (!e.places) e.places = placesOf(e.doc)
+    else for (const m of e.doc.messages) if (!e.places.has(m.id)) e.places.set(m.id, m.unread ? 'new' : 'open')
+    return e.places
+  }
+
   #isRead(e) {
     return this.#o.source().item(e.id)?.read ?? e.read ?? false
   }
@@ -327,17 +351,19 @@ export class Mails {
     if (not) return { state: not.why === 'waiting' && !not.title ? 'loading' : 'none', notice: not.title ? { ...not, again: false } : null, messages: [] }
     const notice = e.trouble ?? e.unmarked ?? null
     if (!e.doc) return { state: e.loading || !e.trouble ? 'loading' : 'none', notice, messages: [] }
+    const places = this.#placesOf(e)
     return {
       state: 'ready',
       notice: e.trouble === GONE ? { ...GONE, text: `${GONE.text} Below is what it said when it was last read.` } : notice,
       busy: Boolean(e.loading),
       title: e.doc.title,
+      people: e.doc.people,
       left: e.doc.left,
       messages: e.doc.messages.map((m) => {
-        const { id, who, address, mine, time, pictures } = m
+        const { id, who, address, to, mine, time, pictures } = m
         const p = this.#picturesOf(e, m)
         const of = (kind) => ({ left: pictures.filter((x) => Boolean(x.web) === (kind === 'web') && !p.got.has(x.id)).length, ...p[kind] })
-        return { id, who, address, mine, time, plain: m.plain, web: of('web'), own: of('own') }
+        return { id, who, address, to, mine, time, place: places.get(id), plain: m.plain, web: of('web'), own: of('own') }
       }),
     }
   }

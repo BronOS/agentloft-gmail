@@ -16,12 +16,13 @@ In the agentloft checkout (`../agentloft`): `docs/plugins/guide.md` is the plugi
   nothing of Gmail), `keep.js` keeps the list.
 - `mails.js` has what is open. `sanitize.js` makes a mail's HTML a tree of allowed elements, `views/mail/draw.js` builds them one by one.
   `saying.js` makes the text an agent gets.
-- `views/settings/` is the Account card in Settings, `views/mail/` one conversation.
+- `views/settings/` is the Account card in Settings, `views/mail/` one conversation: `places` in `mails.js` says which of
+  its messages is new, open or folded, as it was when the person opened it (`placesOf`, `document.js`).
 - `testkit/agentloft.mjs`: the one place that finds the agentloft checkout. `testkit/google/`: Google for the tests: the sign-in and token
   server, the file that takes the place of `backend/google.js`, `mailbox.js`, which answers as Gmail's reference says, and `pictures.ts`, the
   servers a mail's pictures are on.
 - `e2e/agentloft.ts`: what the specs take from the checkout. `e2e/google.ts` links a copy of the plugin, with Google's stand-in in it, in a
-  test daemon.
+  test daemon. `gmail-look.spec.ts` and `gmail-seen.spec.ts` need no daemon: the plugin's page alone, with a stand-in for `view.js`.
 
 ## Commands
 

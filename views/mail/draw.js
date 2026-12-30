@@ -45,8 +45,9 @@ const count = (v, max) => (Number.isInteger(v) && v > 0 && v <= max ? v : undefi
 
 /**
  * @param {any[]} nodes
- * @param {{ link: (el: HTMLElement, href: string) => void, picture: (el: HTMLElement, id: string) => void }} on
- *   `link` gives an element that leads somewhere its keys; `picture` keeps the place of a picture that may come
+ * @param {{ link: (el: HTMLElement, href: string) => void, picture: (el: HTMLElement, id: string) => void, wide?: (px: number) => void }} on
+ *   `link` gives an element that leads somewhere its keys; `picture` keeps the place of a picture that may come; `wide` hears of
+ *   each width in px that is asked for, with what is around it
  * @returns {DocumentFragment}
  */
 export function draw(nodes, on, doc = document) {
@@ -65,7 +66,9 @@ export function draw(nodes, on, doc = document) {
     const sign = n.t === 'li' && /^([1-9]\d{0,2}\.|•)$/.test(a.sign) ? a.sign : ''
     const around = beside(sign ? 'sign' : n.t, n.s)
     // Its own margins are outside of its width.
-    style(el, n.s, n.t, sides + (parseFloat(n.s?.['margin-left']) || 0) + (parseFloat(n.s?.['margin-right']) || 0))
+    const outside = sides + (parseFloat(n.s?.['margin-left']) || 0) + (parseFloat(n.s?.['margin-right']) || 0)
+    style(el, n.s, n.t, outside)
+    if (/px$/.test(n.s?.width)) on.wide?.((parseFloat(n.s.width) || 0) + outside)
     if (['rtl', 'ltr', 'auto'].includes(a.dir)) el.dir = a.dir
     if (n.t === 'table' && a.role === 'presentation') el.setAttribute('role', 'presentation')
     if (n.t === 'td' || n.t === 'th') {
@@ -102,6 +105,7 @@ function picturePlace(a, on, doc, sides) {
   if (count(a.w, 1_200)) {
     el.style.setProperty('--w', `${a.w}px`)
     el.style.setProperty('width', within(`${a.w}px`, sides))
+    on.wide?.(a.w + sides)
   }
   if (count(a.h, 2_000)) el.style.setProperty('--h', `${a.h}px`)
   if (typeof a.p === 'string') on.picture(el, a.p)

@@ -26,7 +26,16 @@
     <main id="mail" hidden>
       <h1 id="title"></h1>
       <p id="count" hidden></p>
-      <div id="messages"></div>
+      <details id="older" hidden>
+        <summary id="older-count"></summary>
+        <div class="list"></div>
+      </details>
+      <div class="list" id="read"></div>
+      <section id="new" aria-labelledby="new-count" hidden>
+        <h2 id="new-count"></h2>
+        <div class="list"></div>
+      </section>
+      <div class="list" id="after"></div>
     </main>
     <div id="news" role="status"></div>
     <div id="goes" class="strip" hidden></div>

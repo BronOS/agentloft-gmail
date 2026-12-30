@@ -117,6 +117,44 @@ test('Mark read is Gmail’s answer: the page says what it refused, and changes 
   assert.equal(await w.mails.mark('nothing'), null)
 })
 
+test('what was unread at the opening stays new while it is open; what comes is new too; opened again it is looked at anew', limit, async () => {
+  const places = (page) => page.head().messages.map((m) => m.place).join(' ')
+  const all = [message('a1', { ago: 9 }), message('a2', { ago: 8 }), message('a3', { ago: 7, labels: ['SENT'] }), message('a4', { ago: 6, labels: unread }), message('a5', { ago: 5, labels: unread })]
+  const w = await opened({}, { id: 't', messages: all })
+  w.mails.open('t', false)
+  const page = w.page('t')
+  await w.settle()
+  assert.deepEqual([places(page), page.head().people], ['old open open new new', 'Mira'])
+  await w.mails.mark('t')
+  await w.pass(5 * MINUTE)
+  assert.equal(places(page), 'old open open new new', 'after Mark read, and after the looks that find it read')
+  assert.match(await w.mails.text('t'), /Message 1 of 5, folded[^]*Message 2 of 5 -----/)
+  // The same tab, asked for once more, and loaded anew.
+  w.mails.open('t', true)
+  w.mails.pagesAre([])
+  const anew = w.page('t')
+  assert.equal(places(anew), 'old open open new new')
+  // One more comes, and the person's own answer; nothing else moves.
+  const read = all.map((m) => ({ ...m, labelIds: m.labelIds.filter((l) => l !== 'UNREAD') }))
+  w.mailbox.put({ id: 't', messages: [...read, message('a6', { ago: 2, labels: unread }), message('a7', { ago: 1, labels: ['SENT'] })] })
+  await w.pass(3 * MINUTE)
+  assert.equal(places(anew), 'old open open new new new open')
+  // Closed, and opened again before its text is let go.
+  w.mails.pagesAre([])
+  const whole = w.count('whole')
+  w.mails.open('t', false)
+  assert.equal(places(w.page('t')), 'old old old old open new open')
+  w.mails.pagesAre([])
+  await w.source.setRead({ ids: ['t'], read: true })
+  w.mails.open('t', true)
+  assert.equal(places(w.page('t')), 'old old old old old open open', 'marked read in Inbox')
+  w.mails.pagesAre([])
+  await w.source.setRead({ ids: ['t'], read: false })
+  w.mails.open('t', false)
+  assert.equal(places(w.page('t')), 'new new open new new new open', 'a mark is on all of them at once, but for the person’s own')
+  assert.equal(w.count('whole'), whole)
+})
+
 test('one that left the list is still open, and can still be marked', limit, async () => {
   const w = await opened()
   const page = w.page('a')

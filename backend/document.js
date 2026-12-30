@@ -5,7 +5,7 @@
 // `multipart/alternative` the richest is taken, as in every mail program; other parts are read one after another, for some
 // programs write the text after a picture as a part of its own.
 
-import { addressOf, clean, isId, keptOf } from './model.js'
+import { addressOf, clean, isId, keptOf, sentTo, wroteIn } from './model.js'
 import { bytesOf, decodeBytes, partHeader } from './mime.js'
 import { wordsOf } from './html.js'
 import { Blank, cidKey, isForwarded, plainTree, sanitize } from './sanitize.js'
@@ -14,6 +14,8 @@ import { STEPS, THREAD_STEPS, TooMuchWork, Work } from './work.js'
 
 /** The newest messages of a thread; Gmail has the others. */
 const MESSAGES = 100
+/** Of the messages that are not new, how many are open. */
+const OPEN = 2
 /** What goes to the page in one message is 1 MiB at most: a body, and the names of what is attached to it. */
 const MAX_BODY = 800_000
 const MAX_FILES = 100
@@ -117,23 +119,42 @@ function bodyOf(message, work) {
   return { ...out, files: all.slice(0, MAX_FILES), more: Math.max(0, all.length - MAX_FILES) }
 }
 
+const labelsOf = (m) => (Array.isArray(m.labelIds) ? m.labelIds : [])
+/** What the person sent, but for what they sent to themselves. */
+const isMine = (m) => labelsOf(m).includes('SENT') && !labelsOf(m).includes('INBOX')
+
 /** A thread's messages that are mail to somebody, the oldest first: as `keptOf` has them. */
 export function messagesOf(thread) {
-  const labels = (m) => (Array.isArray(m.labelIds) ? m.labelIds : [])
   return (Array.isArray(thread?.messages) ? thread.messages : [])
-    .filter((m) => isId(m?.id) && !labels(m).some((l) => l === 'DRAFT' || l === 'TRASH' || l === 'SPAM'))
+    .filter((m) => isId(m?.id) && !labelsOf(m).some((l) => l === 'DRAFT' || l === 'TRASH' || l === 'SPAM'))
     .sort((a, b) => Number(a.internalDate) - Number(b.internalDate))
 }
 
+/** Which of a thread's messages Gmail has as unread, by id. What the person sent never is, not even to themselves. */
+export const unreadOf = (thread) => new Set(messagesOf(thread).filter((m) => labelsOf(m).includes('UNREAD') && !labelsOf(m).includes('SENT')).map((m) => m.id))
+
 /**
- * The document of a thread, or null when nothing of it can be shown.
- * @returns {{ title: string, who: string, read: boolean, history: string, left: number, messages: object[] } | null}
+ * Where the page has each message, by id: `new`, those that are unread, all open and in a box; `open`, the last two of the others; `old`,
+ * folded. One that is alone is no news beside others: it is `open`.
+ */
+export function placesOf({ messages, left }) {
+  const alone = messages.length + left === 1
+  const rest = messages.filter((m) => alone || !m.unread).map((m) => m.id)
+  const open = new Set(rest.slice(-OPEN))
+  const others = new Set(rest)
+  return new Map(messages.map(({ id }) => [id, !others.has(id) ? 'new' : open.has(id) ? 'open' : 'old']))
+}
+
+/**
+ * The document of a thread, or null when nothing of it can be shown. `me`: the person's address.
+ * @returns {{ title: string, who: string, people: string, read: boolean, history: string, left: number, messages: object[] } | null}
  *   `left`: how many older messages are not in it
  */
-export function documentOf(thread) {
+export function documentOf(thread, me = '') {
   const kept = keptOf(thread, '')
   if (!kept) return null
   const all = messagesOf(thread)
+  const unread = unreadOf(thread)
   const messages = []
   let room = MAX_ALL
   let steps = THREAD_STEPS
@@ -150,7 +171,6 @@ export function documentOf(thread) {
     steps -= left - work.left
     room -= bytes(JSON.stringify(body.tree))
     if (room < 0 && messages.length) break
-    const labels = Array.isArray(m.labelIds) ? m.labelIds : []
     const froms = (Array.isArray(m.payload?.headers) ? m.payload.headers : []).filter((h) => String(h?.name).toLowerCase() === 'from' && typeof h.value === 'string')
     const from = addressOf(froms.map((h) => h.value).join(', '))
     const at = Number(m.internalDate)
@@ -158,12 +178,15 @@ export function documentOf(thread) {
       id: m.id,
       who: from.name || from.address || 'Unknown sender',
       address: from.name ? from.address : '',
-      mine: labels.includes('SENT') && !labels.includes('INBOX'),
+      to: sentTo(m, me),
+      mine: isMine(m),
+      sent: labelsOf(m).includes('SENT'),
+      unread: unread.has(m.id),
       time: at > 0 && at < 8.64e15 ? new Date(at).toISOString() : null,
       ...body,
     })
   }
-  return { title: kept.title, who: kept.from?.name ?? kept.from?.address ?? '', read: kept.read, history: String(thread.historyId ?? ''), left: all.length - messages.length, messages }
+  return { title: kept.title, who: kept.from?.name ?? kept.from?.address ?? '', people: wroteIn(messages), read: kept.read, history: String(thread.historyId ?? ''), left: all.length - messages.length, messages }
 }
 
 const LINE = '-----'
@@ -180,17 +203,16 @@ export function sizeText(size) {
 /**
  * What an agent gets: each message under a line that says which it is, the oldest first, as on the page. What is folded there, and
  * what is not there in full, is said. When it is too long for agentloft's limit, quoted mail goes first and then the oldest
- * messages, so that the newest one stays.
+ * messages, so that the newest one stays. `places`: where the page has each message.
  */
-export function itemText(doc) {
+export function itemText(doc, places = placesOf(doc)) {
   const total = doc.messages.length + doc.left
   const one = (m, i, quotes) => {
-    const newest = i === doc.messages.length - 1
     const words = textOf(m.tree, false, { quotes }).replace(LIKE_OURS, '> ')
     const named = m.files.slice(0, MAX_NAMED).map((f) => `${f.name}${f.size === null ? '' : ` (${sizeText(f.size)})`}`)
     const more = m.files.length + m.more - named.length
     return [
-      `${LINE} Message ${i + 1 + doc.left} of ${total}${newest ? '' : ', folded on the page until it is opened'} ${LINE}`,
+      `${LINE} Message ${i + 1 + doc.left} of ${total}${places.get(m.id) === 'old' ? ', folded on the page until it is opened' : ''} ${LINE}`,
       `From: ${m.mine ? 'the person, ' : ''}${m.who}${m.address ? ` <${m.address}>` : ''}`,
       ...(m.time ? [`Sent: ${m.time.slice(0, 16).replace('T', ' ')} UTC`] : []),
       '',

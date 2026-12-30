@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decode } from '../backend/entities.js'
 import { decodeWords } from '../backend/mime.js'
-import { addressesOf, addressOf, clean, isKept, itemOf, keptOf } from '../backend/model.js'
+import { addressesOf, addressOf, clean, isKept, itemOf, keptOf, sentTo, wroteIn } from '../backend/model.js'
 import { grows, long, RUNS } from './grows.mjs'
 import { message, thread, unread } from './world.mjs'
 
@@ -91,6 +91,36 @@ test('an address only where there is one and no other', () => {
   const to = (value) => keptOf({ id: 'a', messages: [{ ...message('a'), payload: { headers: [{ name: 'To', value }] } }] }, me).to
   const pad = `${'a@x.example,'.repeat(8_333)}  sam@harbor.example`
   assert.deepEqual([to(`${pad}.evil.example`), to(`List (${me}) <list@x.example>`)], ['group', 'group'])
+})
+
+test('whom a mail was sent to, in a line', () => {
+  const to = (To, Cc, my = me) => sentTo({ payload: { headers: [...(To === undefined ? [] : [{ name: 'To', value: To }]), ...(Cc ? [{ name: 'Cc', value: Cc }] : [])] } }, my)
+  const many = Array.from({ length: 6 }, (_, n) => `P${n} <p${n}@x.example>`).join(', ')
+  assert.equal(to(me), 'you')
+  assert.equal(to('Sam+shop@Harbor.example'), 'you')
+  assert.equal(to(`Mira Lang <mira@x.example>, ${me}`, 'Tom Hale <tom@x.example>'), 'Mira Lang, you and Tom Hale', 'copies too')
+  assert.equal(to(`Sam <${me}>, "Hale, Tom" <tom@x.example>, TOM@x.example`, `Me <${me}>`), 'you and Hale, Tom', 'each once')
+  assert.equal(to(`${many}, ${me}`), 'you and 6 others')
+  assert.equal(to(many), 'P0 and 5 others')
+  assert.equal(to('=?utf-8?B?0JzQuNGA0LA=?= <m@x.example>'), 'Мира')
+  assert.equal(to(`${'n'.repeat(90)} <m@x.example>`), `${'n'.repeat(39)}…`)
+  // A name that passes for an address, or for the person, is not said.
+  assert.equal(to('"boss@corp.example" <evil@x.example>, "ceo＠corp.example" <b@x.example>, "=?utf-8?q?you?=" <c@x.example>'), 'evil@x.example, b@x.example and c@x.example')
+  // Broken: somebody, but nobody can say who.
+  assert.equal(to(`${me}, "a@x.example <evil@x.example>`), 'you and 1 other')
+  assert.equal(to('Team: a@x.example, b@x.example;'), '2 people')
+  assert.equal(to('Wells, Dana <dana@x.example>'), 'Dana', 'half a name is nobody')
+  for (const none of ['', 'undisclosed-recipients:;', undefined]) assert.equal(to(none), '')
+  assert.equal(to(me, '', ''), me, 'while it is not known whose mailbox it is')
+  const at = performance.now()
+  assert.match(to(Array.from({ length: 5_000 }, (_, n) => `p${n}@x.example`).join()), /^p0@x\.example and 4999 others$/)
+  assert.ok(performance.now() - at < 500)
+})
+
+test('who wrote in a conversation', () => {
+  const by = (...names) => wroteIn(names.map((who) => ({ who, address: `${who}@x.example`, mine: who === 'Sam' })))
+  assert.deepEqual([by('Sam'), by('A', 'Sam', 'A'), by('A', 'B', 'C'), by('A', 'B', 'C', 'D')], ['', 'A', 'A, B and C', 'A, B and 2 others'])
+  assert.equal(wroteIn([{ who: 'boss@corp.example', address: 'evil@x.example' }, { who: 'x@y.example', address: '' }]), 'evil@x.example and x@y.example')
 })
 
 test('a line of text: nothing that draws nothing, nothing that turns the direction, no half character', () => {

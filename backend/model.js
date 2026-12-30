@@ -163,6 +163,48 @@ export function addressOf(value) {
 /** The addresses of a To or Cc. */
 export const addressesOf = (value) => mailboxesOf(value).flatMap((m) => (m.address ? [m.address] : []))
 
+/** Of a line with names, how many are said, and how long each may be. */
+const NAMED = 3
+const CALLED = 40
+const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`)
+const others = (n) => (n === 1 ? '1 other' : `${n} others`)
+
+/**
+ * What somebody is called where no address stands beside: their name, unless it passes for an address or for the person. Then it is
+ * the address, which is never cut.
+ */
+function called({ name, address }) {
+  return name && !(address && /[@\uff20\ufe6b]|^\s*(you|me)\s*$/i.test(name)) ? cut(name, CALLED) : address
+}
+
+/** Whom a mail was sent to, copies too, as the page says it: "you and Tom Hale", "you and 6 others"; '' when it names nobody. */
+export function sentTo(message, me) {
+  const people = new Map()
+  let unsure = 0
+  for (const box of ['to', 'cc'].flatMap((name) => headers(message, name).flatMap(mailboxesOf))) {
+    if (box.address) {
+      const isMe = Boolean(me) && plain(box.address) === plain(me)
+      const key = isMe ? 'you' : box.address
+      if (!people.has(key)) people.set(key, isMe ? null : box)
+    }
+    // Somebody, but nobody can say who. Words alone are half of a name with a comma in it.
+    else if (box.odd || box.bare.includes('@')) unsure++
+  }
+  const all = people.size + unsure
+  const say = ([key, box]) => (key === 'you' ? key : called({ name: clean(decodeWords(box.name.slice(0, HEADER)), MAX.name), address: box.address }))
+  if (!unsure && all <= NAMED) return inWords([...people].map(say))
+  if (!people.size) return all === 1 ? '1 person' : `${all} people`
+  return `${people.has('you') ? 'you' : say([...people][0])} and ${others(all - 1)}`
+}
+
+/** Who wrote in a conversation, but for the person: "Mira Lang and Tom Hale". `messages` as document.js has them. */
+export function wroteIn(messages) {
+  const people = new Map()
+  for (const { mine, who, address } of messages) if (!mine && !people.has(address || who)) people.set(address || who, called({ name: who, address }))
+  const names = [...people.values()]
+  return names.length <= NAMED ? inWords(names) : `${names.slice(0, NAMED - 1).join(', ')} and ${others(names.length - NAMED + 1)}`
+}
+
 /** sam+shop@… is sam@…: Gmail delivers both to one mailbox. */
 const plain = (address) => address.toLowerCase().replace(/\+[^@]*@/, '@')
 

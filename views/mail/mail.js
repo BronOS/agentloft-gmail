@@ -1,5 +1,6 @@
-// One conversation: its messages, the oldest first, each folded into a line but the newest. The backend (mails.js) says what there
-// is; the page draws a message once and keeps it, so that the scroll place and the person's notes stay when another one comes.
+// One conversation in one column, from old to new: older messages behind one fold, the last of those that are read, and what is new
+// in a box. The backend (mails.js) says what there is and where it goes; the page draws a message once and keeps it there, so that the
+// scroll place and the person's notes stay when another one comes.
 
 import { takeTextNotes, view } from '/sdk/1/view.js'
 import { draw, fill } from './draw.js'
@@ -19,8 +20,11 @@ const plural = (n, one, many) => (n === 1 ? one : many.replace('#', String(n)))
 await view.ready
 const { thread, account } = view.params ?? {}
 const send = (message) => view.post({ thread, ...message }).catch(() => {})
-/** By id: { box, body, bar, drawn, plain, places }, places by picture. */
+/** By id: { box, body, bar, place, drawn, plain, places }, places by picture. */
 const messages = new Map()
+/** Where each message is, by id, as it was said first: `old`, `open` or `new`. */
+const where = new Map()
+const LISTS = { old: $('older').querySelector('.list'), open: $('read'), new: $('new').querySelector('.list'), after: $('after') }
 let first = true
 let reading = false
 let latest = []
@@ -34,9 +38,12 @@ function show(head) {
   $('mail').hidden = head.state !== 'ready'
   if (head.state !== 'ready') {
     // Not to be shown any more, or not there yet.
-    $('messages').replaceChildren()
+    for (const list of Object.values(LISTS)) list.replaceChildren()
     $('title').textContent = ''
+    $('older').open = false
     messages.clear()
+    where.clear()
+    aim = null
     latest = []
     first = true
     $('news').replaceChildren()
@@ -45,7 +52,8 @@ function show(head) {
   if ($('title').textContent !== head.title) $('title').textContent = head.title
   const total = head.messages.length + head.left
   $('count').hidden = total < 2
-  $('count').textContent = `${total} messages${head.left ? `, of which the newest ${head.messages.length} are here. The others are in Gmail.` : ''}`
+  const count = `${total} messages${head.people ? ` with ${head.people}` : ''}`
+  $('count').textContent = head.left ? `${count}. The newest ${head.messages.length} are here, the others are in Gmail.` : count
   latest = head.messages.map((m) => m.id)
   const looks = new Map(head.messages.map((m) => [m.id, m.plain]))
   const anew = new Set()
@@ -57,17 +65,26 @@ function show(head) {
     messages.delete(id)
   }
   const came = []
+  for (const m of head.messages) if (!where.has(m.id)) where.set(m.id, m.place)
+  const lastNew = head.messages.findLastIndex((m) => where.get(m.id) === 'new')
   for (const [i, m] of head.messages.entries()) {
     if (!messages.has(m.id)) {
-      const last = i === head.messages.length - 1
-      const made = message(m, last)
+      const place = where.get(m.id)
+      const made = message(m, place)
       messages.set(m.id, made)
-      const after = head.messages.slice(i + 1).find((x) => messages.has(x.id))
-      $('messages').insertBefore(made.box, after ? messages.get(after.id).box : null)
+      // An answer to what is new comes after it.
+      const list = LISTS[place === 'open' && lastNew >= 0 && i > lastNew ? 'after' : place] ?? LISTS.open
+      const next = head.messages.slice(i + 1).find((x) => messages.get(x.id)?.box.parentElement === list)
+      list.insertBefore(made.box, next ? messages.get(next.id).box : null)
       if (!first && !m.mine && !anew.has(m.id)) came.push(m)
     }
     pictures(messages.get(m.id), m)
   }
+  const [old, fresh] = [LISTS.old, LISTS.new].map((list) => list.childElementCount)
+  $('older').hidden = !old
+  $('older-count').textContent = plural(old, '1 older message', '# older messages')
+  $('new').hidden = !fresh
+  $('new-count').textContent = plural(fresh, '1 new message', '# new messages')
   if (came.length) news(came.at(-1))
   void fetchBodies()
 }
@@ -90,25 +107,60 @@ function tell({ state, notice }) {
 
 $('again').addEventListener('click', () => send({ do: 'again' }))
 
-/** Newest first, one after another: the person reads that one while the others come. */
+/**
+ * First all that is above what is new, and the first of that, drawn at once: only then is it known where the page opens. Then the
+ * others that are open, down the page, and at last the folded ones, the newest first. Those too: a note's place is counted over
+ * all the text there is, so one that is drawn when it is unfolded could take a note away from its words.
+ */
 async function fetchBodies() {
   if (reading) return
   reading = true
   for (;;) {
-    const id = latest.findLast((x) => !messages.get(x)?.drawn)
-    const m = messages.get(id)
-    if (!m) break
-    const got = await view.request({ do: 'body', thread, id }).catch(() => null)
-    if (messages.get(id) !== m) continue
-    if (!got) break
-    write(m, got)
-    if (first && id === latest.at(-1)) {
+    const left = latest.filter((id) => messages.get(id) && !messages.get(id).drawn)
+    if (!left.length) break
+    const at = (place) => left.filter((id) => messages.get(id).place === place)
+    const [fresh, open] = [at('new'), at('open')]
+    const ids = first ? [...open, ...fresh.slice(0, 1)] : [open[0] ?? fresh[0] ?? left.at(-1)]
+    const asked = ids.map((id) => [id, messages.get(id)])
+    const got = await Promise.all(ids.map((id) => view.request({ do: 'body', thread, id }).catch(() => null)))
+    // Not one that went meanwhile, or was made anew.
+    for (const [i, [id, m]] of asked.entries()) if (got[i] && messages.get(id) === m) write(m, got[i])
+    if (asked.some(([id, m], i) => !got[i] && messages.get(id) === m)) break
+    if (first && latest.length && asked.every(([id, m]) => messages.get(id) === m)) {
       first = false
-      // Below many folded ones it would be out of sight.
-      if (scrollY === 0 && m.box.getBoundingClientRect().top > innerHeight * 0.6) m.box.scrollIntoView({ block: 'start' })
+      begin()
     }
+    align()
   }
   reading = false
+}
+
+// ---- where the page opens ----------------------------------------------------------------------------------------------------
+
+/** While the page is kept at what is new: how far it was scrolled for that. The person's first move ends it. */
+let aim = null
+let touched = false
+
+/** Opens at what is new when that would be out of sight, or nearly: at the lower edge there would be its title alone. */
+function begin() {
+  // In a tab that is not shown yet nothing has a place.
+  if (!innerHeight) return addEventListener('resize', () => (begin(), align()), { once: true })
+  if (scrollY === 0 && !touched && !$('new').hidden && $('new').getBoundingClientRect().top > innerHeight - 120) aim = 0
+}
+
+/** What is new stays at the top while what is above and below it gets its size: the messages, their pictures, a page made narrower. */
+function align() {
+  if (aim !== null && (touched || Math.abs(scrollY - aim) > 1)) aim = null
+  document.documentElement.classList.toggle('aims', aim !== null)
+  if (aim === null) return
+  $('new').scrollIntoView({ block: 'start' })
+  aim = scrollY
+}
+for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+  addEventListener(type, () => {
+    touched = true
+    align()
+  }, { capture: true, passive: true })
 }
 
 // ---- a message ---------------------------------------------------------------------------------------------------------------
@@ -116,15 +168,25 @@ async function fetchBodies() {
 function when(time) {
   const at = new Date(time)
   const now = new Date()
-  const day = at.toDateString() === now.toDateString() ? {} : { day: 'numeric', month: 'short', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
+  if (at.toDateString() === now.toDateString()) return `Today, ${at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
+  const day = { day: 'numeric', month: 'short', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
   return at.toLocaleString(undefined, { ...day, hour: '2-digit', minute: '2-digit' })
 }
 
-function message(m, newest) {
-  const box = el(newest ? 'article' : 'details', 'msg')
-  const head = el(newest ? 'header' : 'summary')
-  const who = el('h2', '', m.mine ? 'You' : m.who)
-  head.append(who)
+/** Of the first and the last word of a name, or of an address. */
+function initials(name) {
+  const words = name.split('@')[0].match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}'’.-]*/gu) ?? []
+  return [...new Set([words[0], words.at(-1)])].map((w) => (w ? [...w][0].toUpperCase() : '')).join('')
+}
+
+function message(m, place) {
+  const box = el('article', 'msg')
+  const head = el('header')
+  head.append(el(place === 'new' ? 'h3' : 'h2', 'who', m.mine ? 'You' : m.who))
+  // Drawn by the style sheet, so that they are no text a note could be on.
+  const face = el('span', 'face')
+  face.dataset.initials = initials(m.who) || '?'
+  face.setAttribute('aria-hidden', 'true')
   if (m.address && !m.mine) head.append(el('span', 'address', m.address))
   if (m.time) {
     const time = el('time', '', when(m.time))
@@ -132,17 +194,20 @@ function message(m, newest) {
     time.title = new Date(m.time).toLocaleString()
     head.append(time)
   }
+  if (m.to) head.append(el('span', 'to', `to ${m.to}`))
   box.setAttribute('aria-label', `${m.mine ? 'You' : m.who}${m.time ? `, ${when(m.time)}` : ''}`)
   const bar = el('div', 'bar')
   bar.hidden = true
   const frame = el('div', 'frame')
   const body = el('div', 'body')
   frame.append(body)
-  box.append(head, bar, frame)
-  const made = { id: m.id, box, body, bar, drawn: false, places: new Map(), barSays: '' }
-  if (!newest) box.addEventListener('toggle', () => own(made))
-  return made
+  box.append(face, head, bar, frame)
+  return { id: m.id, box, body, bar, place, drawn: false, needs: 0, places: new Map(), barSays: '' }
 }
+
+$('older').addEventListener('toggle', () => {
+  for (const m of messages.values()) own(m)
+})
 
 function files(list, more) {
   const out = el('ul', 'files')
@@ -162,13 +227,14 @@ function write(m, { tree, paper, cut, plain, files: attached, more, got }) {
   m.drawn = true
   m.plain = plain
   m.body.classList.toggle('paper', paper)
-  m.body.append(draw(tree, { link, picture: (at, id) => (m.places.get(id) ?? m.places.set(id, []).get(id)).push(at) }))
+  m.body.append(draw(tree, { link, picture: (at, id) => (m.places.get(id) ?? m.places.set(id, []).get(id)).push(at), wide: (px) => (m.needs = Math.max(m.needs, px)) }))
   if (!tree.length) m.body.append(el('p', 'aside', cut ? '' : 'This message has no text.'))
   if (plain) m.bar.before(el('p', 'aside', 'This mail is shown as words alone: its look was too much to make. Open in Gmail has it.'))
   if (cut) m.box.append(el('p', 'aside', 'This mail is too long to be shown in full. The rest is in Gmail.'))
   if (attached.length) m.box.append(files(attached, more))
   for (const [id, picture] of Object.entries(got)) place(m, id, picture)
-  fit(m.body)
+  byBody.set(m.body, m)
+  fitted(m)
   m.body.addEventListener('scroll', () => edge(m.body), { passive: true })
   wide.observe(m.body)
   own(m)
@@ -176,7 +242,7 @@ function write(m, { tree, paper, cut, plain, files: attached, more, got }) {
 
 /** The pictures it came with, once it is unfolded. */
 function own(m) {
-  if (m.drawn && !m.own && (m.box.tagName !== 'DETAILS' || m.box.open)) {
+  if (m.drawn && !m.own && (m.place !== 'old' || $('older').open)) {
     m.own = true
     send({ do: 'own', id: m.id })
   }
@@ -186,6 +252,7 @@ function place(m, id, { ref, width, height }) {
   for (const at of m.places.get(id) ?? []) fill(at, view.blobUrl(ref), { width, height })
   m.places.delete(id)
   if (!m.places.size) pictures(m, {})
+  align()
 }
 
 /** The lines about pictures: those on the web, which wait for the person, and those of the mail's own that did not come. */
@@ -242,10 +309,29 @@ function news(m) {
 
 // ---- a wide mail ---------------------------------------------------------------------------------------------------------------
 
+const byBody = new WeakMap()
+/**
+ * A mail on white paper was made for a width. Where the initials beside it leave less than that, it goes below them and has the
+ * whole width.
+ */
+function room(m) {
+  if (!m.body.classList.contains('paper') || !m.body.clientWidth) return
+  const { paddingLeft, paddingRight } = getComputedStyle(m.body)
+  const inside = parseFloat(paddingLeft) + parseFloat(paddingRight)
+  if (m.body.scrollWidth > m.body.clientWidth + 1) m.needs = Math.max(m.needs, m.body.scrollWidth - inside)
+  const beside = m.box.querySelector('header').clientWidth - inside - (m.body.offsetWidth - m.body.clientWidth)
+  m.box.classList.toggle('broad', m.needs > beside + 1)
+}
+function fitted(m) {
+  room(m)
+  fit(m.body)
+  room(m)
+}
+
 /** What is wider than the page scrolls in its own frame, by the keys too. It is said, for what is out there goes to an agent as well. */
 const wide = new ResizeObserver((list) => {
   for (const { target } of list) {
-    fit(target)
+    fitted(byBody.get(target))
     const over = target.scrollWidth > target.clientWidth + 1
     const { parentElement: frame } = target
     const line = frame.previousElementSibling?.matches('.wider') ? frame.previousElementSibling : null
@@ -260,6 +346,7 @@ const wide = new ResizeObserver((list) => {
     }
     edge(target)
   }
+  align()
 })
 function edge(body) {
   body.parentElement.toggleAttribute('data-more', body.scrollLeft + body.clientWidth < body.scrollWidth - 1)
