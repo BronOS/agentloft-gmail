@@ -3,7 +3,7 @@
 import { cpSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PLUGIN } from '../testkit/agentloft.mjs'
-import { INBOX_REPO } from '../testkit/inbox.mjs'
+import { inboxRepo } from '../testkit/inbox.mjs'
 import { expect, inStrip, linkAndApprove, type BrowserContext, type Client, type Page, type PluginId, type ProjectId } from './agentloft.ts'
 import { CLIENT, GMAIL, type GoogleDaemon } from './google.ts'
 
@@ -22,7 +22,7 @@ export async function leave(page: Page) {
 
 export async function linkInbox(g: GoogleDaemon, client: Client, project: ProjectId, page: Page) {
   const dir = join(g.daemon.home, 'plugins', INBOX)
-  for (const part of ['plugin.json', 'backend', 'views']) cpSync(join(INBOX_REPO, part), join(dir, part), { recursive: true })
+  for (const part of ['plugin.json', 'backend', 'views']) cpSync(join(inboxRepo(), part), join(dir, part), { recursive: true })
   // Not `linkAndApprove`: it closes the panels that come with a plugin.
   const { stage } = await client.call('plugin.link', { path: dir })
   await client.call('plugin.approve', { stage, enableIn: project })

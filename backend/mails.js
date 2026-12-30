@@ -48,8 +48,9 @@ export class Mails {
   /**
    * @param {{ account: import('./account.js').Account, source: () => import('./source.js').Source, time: import('./limit.js').Time,
    *   fetchPublic: (url: string, o: object) => Promise<any>, put: (bytes: Uint8Array, type: string) => Promise<any>,
-   *   label: (placement: number, state: { read: boolean, busy: boolean, off: boolean }) => void }} o
-   *   `label` is for the buttons in the view's header; `off`: the mail is not of the account there is, so neither can do its work
+   *   label: (placement: number, state: { read: boolean, busy: boolean, off: boolean, early: boolean }) => void }} o
+   *   `label` is for the buttons in the view's header; `off`: the mail is not of the account there is, so neither can do its work;
+   *   `early`: nothing of it is on the page yet, so there is nothing to mark
    */
   constructor(o) {
     this.#o = o
@@ -57,12 +58,13 @@ export class Mails {
 
   // What the view asks
 
-  /** The person opens it: it is read before its page is there. */
-  open(id, read) {
+  /** The person opens it, in the view at `placement`: it is read before its page is there. */
+  open(id, read, placement) {
     const e = this.#entry(id, this.#o.account.owner)
     e.read ??= read
     // One that is on a page already is only looked at again.
     if (!this.#pagesOf(e).length) e.places = null
+    if (placement !== undefined) this.#o.label(placement, this.#buttons(e))
     if (e.trouble || !e.doc || e.stale) void this.#load(e)
   }
 
@@ -118,10 +120,13 @@ export class Mails {
     return itemText(e.doc, this.#placesOf(e))
   }
 
-  /** Marks the thread the other way. Answers what it is now, or null when Gmail did not do it, which its page then says. */
+  /**
+   * Marks the thread the other way. Answers what it is now, or null when Gmail did not do it, which its page then says. Before the page has
+   * the mail it does nothing: nobody has seen yet what would be marked.
+   */
   async mark(id) {
     const e = this.#open.get(id)
-    if (!e || e.marking || this.#notIn(e)) return null
+    if (!e?.doc || e.marking || this.#notIn(e)) return null
     const read = !this.#isRead(e)
     e.marking = true
     e.unmarked = null
@@ -129,7 +134,7 @@ export class Mails {
     let refused
     try {
       // Only what was read for its page: the list may know of a newer mail that is not there yet.
-      const until = read ? e.doc?.time : undefined
+      const until = read ? e.doc.time : undefined
       const [no] = (await this.#o.source().setRead({ ids: [id], read, until })).refused
       refused = no?.reason === 'news' ? UNSEEN : no?.text
     } catch (err) {
@@ -153,9 +158,9 @@ export class Mails {
     return Boolean(e) && !this.#notIn(e)
   }
 
-  /** When the newest thing in it happened, as its item says or said it; undefined when that is not known. */
+  /** The time of the newest mail in it that its page has, whatever the list knows of since; undefined before there is one. */
   time(id) {
-    return this.#o.source().item(id)?.time ?? this.#open.get(id)?.doc?.time
+    return this.#open.get(id)?.doc?.time
   }
 
   isRead(id) {
@@ -396,8 +401,11 @@ export class Mails {
   }
 
   #label(e) {
-    const state = { read: this.#isRead(e), busy: Boolean(e.marking), off: Boolean(this.#notIn(e)) }
-    for (const { page } of this.#pagesOf(e)) this.#o.label(page.placement, state)
+    for (const { page } of this.#pagesOf(e)) this.#o.label(page.placement, this.#buttons(e))
+  }
+
+  #buttons(e) {
+    return { read: this.#isRead(e), busy: Boolean(e.marking), off: Boolean(this.#notIn(e)), early: !e.doc }
   }
 
   /** Lets go of what no page shows: after some minutes, or when there are more than a few. */

@@ -49,6 +49,19 @@ test('a view opened for an issue, and again for none; after a stop it is known o
   assert.equal(store.data.size, 0)
 })
 
+test('what is kept goes with the account also when its views were closed before a stop, so that nothing of it is here', async () => {
+  const store = new Store()
+  const abouts = new Abouts(store, ME)
+  abouts.put(1, 'a', aboutOf(ISSUE, ME), TIME)
+  await new Promise(setImmediate)
+  assert.equal(store.data.size, 1)
+  const next = new Abouts(store, ME)
+  await next.load([])
+  assert.deepEqual(next.clear(), [])
+  await new Promise(setImmediate)
+  assert.equal(store.data.size, 0)
+})
+
 test('what is kept is checked again, and a storage that fails costs nothing now', async () => {
   const store = new Store()
   for (const bad of ['x', [7, null, [1], [1, 'a', TIME], [1, 'a', 'today', ISSUE], [1, 'a', TIME, { ...ISSUE, key: '<b>' }]]]) {

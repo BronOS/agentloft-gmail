@@ -21,7 +21,7 @@ export class Marks {
   #o
 
   /**
-   * @param {{ send: (id: string, read: boolean) => Promise<void>, done: (id: string, read: boolean) => void,
+   * @param {{ send: (id: string, read: boolean, until?: string) => Promise<void>, done: (id: string, read: boolean) => void,
    *   changed: () => void }} o `send` marks at Gmail; `done` is told what Gmail took, before `changed`
    */
   constructor(o) {
@@ -47,8 +47,8 @@ export class Marks {
     return [...this.#open.values()].reduce((n, x) => n + x.left.length, 0) >= MAX_WAITING
   }
 
-  /** Marks a thread, at once here and then at Gmail. Rejects as `send` does. */
-  async set(id, read) {
+  /** Marks a thread, at once here and then at Gmail. Rejects as `send` does. `until` is the mark's own, for when its turn comes. */
+  async set(id, read, until) {
     const mine = { read }
     const open = this.#open.get(id) ?? { left: [], line: Promise.resolve() }
     this.#open.set(id, open)
@@ -56,7 +56,7 @@ export class Marks {
     this.#o.changed()
     const sent = open.line.then(() => {
       if (this.#open.get(id) !== open) throw new GmailError('cancelled', 'The account changed meanwhile.')
-      return this.#o.send(id, read)
+      return this.#o.send(id, read, until)
     })
     open.line = sent.catch(() => {})
     let ok = false

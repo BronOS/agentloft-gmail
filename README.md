@@ -29,7 +29,7 @@ To take the access back, press Sign out in the same place, or remove the app in 
 ## Tests
 
 They need a checkout of agentloft with its tools (`pnpm install`, `scripts/fetch-deno`). It is looked for at `../agentloft`; `AGENTLOFT`
-names another folder. `e2e/mail-issue.spec.ts` and the picture take `agentloft-inbox` from beside this one too, or from `AGENTLOFT_INBOX`.
+names another folder. `e2e/mail-issue.spec.ts` and the picture take `agentloft-inbox` from beside this one too, or from `AGENTLOFT_INBOX`; the spec needs one that knows `openFor`.
 
 ```sh
 node scripts/test.mjs                 # node, deno, lint and types

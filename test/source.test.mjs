@@ -229,6 +229,53 @@ test('a mark up to a time: a mail with something newer is refused as news, and n
   assert.equal(w.item('a').read, true)
 })
 
+test('a mark up to a time asks Gmail right before it: also one that waited, and only such a mark', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  const { time } = w.item('a')
+  const newer = () => w.mailbox.put({ id: 'a', messages: [message('a', { ago: 10, labels: unread }), message('a2', { ago: 0, labels: unread })] })
+  // One waits for its turn behind another, and the mail comes meanwhile. The list has not looked.
+  const held = gate()
+  w.before = ({ name }) => (name === 'modify' ? held : undefined)
+  const first = w.source.setRead({ ids: ['a'], read: false })
+  const second = w.source.setRead({ ids: ['a'], read: true, until: time })
+  await w.settle()
+  assert.equal(w.item('a').read, true, 'it shows at once')
+  newer()
+  held.open()
+  assert.deepEqual((await first).done, ['a'])
+  assert.deepEqual(await second, { done: [], refused: [{ id: 'a', reason: 'news', text: 'Something newer came in it.' }] })
+  assert.equal(w.count('modify'), 1)
+  // The list hears of it by itself.
+  await w.pass(MINUTE)
+  assert.deepEqual([w.item('a').rev, w.item('a').read], ['a2', false])
+
+  // The person's own answer is no news.
+  const now = w.item('a').time
+  w.mailbox.put({ id: 'a', messages: [message('a2', { ago: 0, labels: unread }), message('a3', { ago: -1, labels: ['SENT'] })] })
+  assert.deepEqual((await w.source.setRead({ ids: ['a'], read: true, until: now })).done, ['a'])
+  w.mailbox.remove('b')
+  assert.equal((await w.source.setRead({ ids: ['b'], read: true, until: now })).refused[0].reason, 'notFound')
+  await w.calm()
+  // Without a time nothing more is asked than the mark itself.
+  const at = w.asked.length
+  await w.source.setRead({ ids: ['a', 'c'], read: false })
+  assert.deepEqual(w.asked.slice(at).map((a) => a.name), ['modify', 'modify'])
+})
+
+test('a thread that is not in the list is found at Gmail; one in the Trash or gone is not', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  w.mailbox.put(thread('old', { ago: 60 * 24 * 90, labels: [], from: 'Mira <mira@harbor.example>' }), thread('bin', { labels: ['TRASH'] }))
+  assert.deepEqual(await w.source.find('old'), { title: 'Subject old', from: { name: 'Mira', address: 'mira@harbor.example' }, time: new Date(START - 90 * DAY).toISOString(), read: true })
+  assert.deepEqual([await w.source.find('bin'), await w.source.find('never')], [null, null])
+  assert.equal(w.item('old'), undefined, 'it is in no list for that')
+  w.before = async () => no(500, 'backendError')
+  await assert.rejects(w.source.find('old'))
+})
+
 test('a look that runs while a mark is under way: an older answer never undoes the mark', limit, async () => {
   const w = world({ mailbox: three() })
   await w.begin()

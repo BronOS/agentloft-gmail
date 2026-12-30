@@ -37,10 +37,12 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
   let onSettings: Handler = () => {}
   const logged: string[] = []
   /** The views opened, the buttons' states, and what was opened in the browser. */
-  const views: { options: Record<string, unknown>; placement: number; title?: string; meta?: string | null; closed?: boolean }[] = before.views ?? []
+  const views: { options: Record<string, unknown>; placement: number; title?: string; meta?: string | null; sendTo?: unknown; closed?: boolean }[] = before.views ?? []
   /** What is said of a view after it was opened. */
-  const says = (v: (typeof views)[number]) => ({ setTitle: (t: string) => ((v.title = t), Promise.resolve()), setMeta: (m: string | null) => ((v.meta = m), Promise.resolve()) })
+  const says = (v: (typeof views)[number]) => ({ setSendTo: (to: unknown) => ((v.sendTo = to), Promise.resolve()), setTitle: (t: string) => ((v.title = t), Promise.resolve()), setMeta: (m: string | null) => ((v.meta = m), Promise.resolve()) })
   const buttons: { label: string; busy: boolean; view: number }[] = []
+  /** By button and view: whether it is off. */
+  const off = new Map<string, boolean>()
   const links: { url: string; client: unknown }[] = []
   let refuseAgent = false
   /** What was asked of other plugins' feeds, and how they answer. */
@@ -90,7 +92,8 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
     links: { open: (url: string, { client }: { client: unknown }) => (links.push({ url, client }), Promise.resolve()) },
     actions: {
       on: (id: string, h: Handler) => ((on[`action ${id}`] = h), reg),
-      update: (id: string, { target, label, busy }: { target: { view: number }; label: string; busy: boolean }) => {
+      update: (id: string, { target, label, busy, disabled }: { target: { view: number }; label: string; busy: boolean; disabled: boolean }) => {
+        off.set(`${id} ${target.view}`, disabled)
         if (id === 'read') buttons.push({ label, busy, view: target.view })
         return Promise.resolve()
       },
@@ -98,8 +101,10 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
     views: {
       open: (options: Record<string, unknown>) => {
         if (refuseAgent && options.sendTo) return Promise.reject(Object.assign(new Error('no such agent'), { code: 'refused' }))
-        const v = { options, placement: views.length + 1 } as (typeof views)[number]
-        views.push(v)
+        // One with the same key that is open is found again, and keeps where it sends to unless this names another.
+        const v = views.find((x) => !x.closed && x.options.key === options.key) ?? ({ options, placement: views.length + 1 } as (typeof views)[number])
+        if (!views.includes(v)) views.push(v)
+        if (options.sendTo) v.sendTo = options.sendTo
         return Promise.resolve({ placement: v.placement, ...says(v) })
       },
       list: () =>
@@ -116,6 +121,7 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
     posted,
     views,
     buttons,
+    off,
     links,
     others,
     answers: (how: (method: string) => unknown) => (answer = how),
@@ -134,6 +140,51 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
     /** A call of Inbox's. */
     call: (method: string, args: unknown = {}, from: object = { principal: { kind: 'plugin', plugin: 'bronos.inbox' } }) => Promise.resolve().then(() => service[method]!(args, from)),
     set: (more: object) => onSettings(settings = { ...settings, ...more }),
+  }
+}
+/** The tracker, as it calls. */
+const JIRA = { principal: { kind: 'plugin', plugin: 'bronos.jira' }, project: 'p1' }
+const HARB = { source: 'bronos.jira', key: 'HARB-212', id: '10212' }
+/** A backend with its list, and the page of the first view. `told`: what that page hears; `ready`: until it has the mail. */
+async function opening() {
+  const p = await started(KEPT)
+  await until('the list is read', async () => (await listed(p)).total === 3)
+  await p.call('setRead', { ids: ['18f0a1'], read: false })
+  // deno-lint-ignore no-explicit-any -- what a page is told
+  const told: any[] = []
+  const page = { instance: 'i1', placement: 1, from: OWNER, post: (m: unknown) => (told.push(m), Promise.resolve()) }
+  p.pages([page])
+  return {
+    p,
+    page,
+    told,
+    open: (more: object = {}, from: object = JIRA) => p.call('open', { id: '18f0a1', where: 'tab', agent: null, about: HARB, ...more }, from),
+    hello: (thread = '18f0a1') => p.mail({ do: 'hello', thread, account: (p.views[0]!.options.params as { account: string }).account }, page),
+    ready: () => until('the mail is there', () => told.findLast((m) => m.head)?.head.state === 'ready'),
+    said: () => told.findLast((m) => 'said' in m)?.said,
+  }
+}
+/** Google answers nothing until the function this gives is called. `change`: what it has from then on. */
+function holdGoogle() {
+  const real = Deno.readTextFile
+  let go = () => {}
+  let waiting = 0
+  // deno-lint-ignore no-explicit-any -- what the file has
+  let change: (file: any) => void = () => {}
+  const gate = new Promise<void>((yes) => (go = yes))
+  Deno.readTextFile = async (path, options) => {
+    if (!String(path).endsWith('google.json')) return real(path, options)
+    waiting++
+    await gate
+    const file = JSON.parse(await real(path, options))
+    change(file)
+    return JSON.stringify(file)
+  }
+  return {
+    waiting: () => waiting,
+    go,
+    has: (how: typeof change) => (change = how),
+    end: () => (go(), void (Deno.readTextFile = real)),
   }
 }
 const listed = (p: { call: (method: string) => Promise<{ total: number; state: { state: string; text: string } }> }) => p.call('snapshot')
@@ -300,7 +351,7 @@ Deno.test('a mail about an issue: the switch, the press on it at once, and one m
   await p.call('setRead', { ids: ['18f0a1'], read: false })
   const { time } = (await p.call('snapshot')).items.find((i: { id: string }) => i.id === '18f0a1')
   const about = { source: 'bronos.jira', key: 'HARB-212', id: '10212' }
-  const open = (more: object = {}) => p.call('open', { id: '18f0a1', where: 'tab', agent: null, ...more })
+  const open = (more: object = {}) => p.call('open', { id: '18f0a1', where: 'tab', agent: null, ...more }, JIRA)
   await open({ about, agent: 'claude' })
   // deno-lint-ignore no-explicit-any -- what a page is told
   const told: any[] = []
@@ -360,6 +411,180 @@ Deno.test('a mail about an issue: the switch, the press on it at once, and one m
   await p.ask({ do: 'signOut' })
   await until('its name is gone too', () => !p.marks.has('abouts') && told.findLast((m) => 'about' in m).about === null)
   assertEquals(p.logged, [])
+  await plugin.deactivate?.()
+})
+
+Deno.test('no guest hears which issue a mail is about, nor what its tracker says', async () => {
+  const { p, page, told, open, hello, ready } = await opening()
+  const heard: unknown[] = []
+  const post = (m: unknown) => (heard.push(m), Promise.resolve())
+  p.pages([page, { ...page, instance: 'i2', from: { principal: { kind: 'guest' } }, post }, { ...page, instance: 'i3', from: { ...OWNER, guest: 'read' }, post }])
+  await open()
+  hello()
+  await ready()
+  p.answers(() => ({ refused: [{ id: '10212', reason: 'busy', text: 'Jira asks to wait.' }] }))
+  await p.press('read', 1)
+  await until('the person hears it', () => told.some((m) => m.said?.includes('Jira asks to wait.')))
+  assertEquals([told.some((m) => m.about?.key === 'HARB-212'), heard], [true, []])
+  await plugin.deactivate?.()
+})
+
+Deno.test('only the plugin that has the issue says that a mail is about it', async () => {
+  const { p, open, hello } = await opening()
+  const others = [{ principal: { kind: 'plugin', plugin: 'bronos.inbox' } }, { principal: { kind: 'plugin', plugin: 'test.jira' } }, OWNER]
+  for (const from of others) {
+    await open({}, from)
+    assertEquals(hello().about, null)
+    assertEquals((await open({ id: 'ffff' }, from).catch((e: unknown) => e)).code, 'notFound')
+  }
+  await open()
+  assertEquals([hello().about, p.views.length], [{ key: 'HARB-212' }, 1])
+  await plugin.deactivate?.()
+})
+
+Deno.test('a mark is for the issue it was pressed for, up to what was seen, and a switch closes only the view it was pressed in', async () => {
+  const { p, page, told, open, hello, ready, said } = await opening()
+  const { time } = (await p.call('snapshot')).items.find((i: { id: string }) => i.id === '18f0a1')
+  await open()
+  hello()
+  assertEquals([p.off.get('read 1'), p.off.get('web 1')], [true, false])
+  await p.press('read', 1)
+  assertEquals(p.others, [])
+  await ready()
+  assertEquals(p.off.get('read 1'), false)
+  p.answers(() => ({ refused: [{ id: '10212', reason: 'busy', text: 'Jira asks to wait.' }] }))
+  const google = holdGoogle()
+  try {
+    const press = p.press('read', 1)
+    await until('Gmail is asked', () => google.waiting() > 0)
+    await open({ about: undefined })
+    google.go()
+    await press
+  } finally {
+    google.end()
+  }
+  assertEquals(p.others.map((o) => [o.method, o.args]), [['setRead', { ids: ['10212'], read: true, until: time }]])
+  await new Promise((go) => setTimeout(go, 20))
+  assertEquals([said(), told.findLast((m) => 'about' in m).about], ['', null])
+
+  // The issue is slow to open, and the mail is opened once more meanwhile.
+  await open()
+  let there = () => {}
+  p.answers(() => new Promise<void>((go) => (there = go)))
+  const press = p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, page)
+  await open()
+  there()
+  assertEquals([await press, p.views[0]!.closed], [null, undefined])
+  await plugin.deactivate?.()
+})
+
+Deno.test('the issue hears of what the page has shown, not of a mail that came since', async () => {
+  const { p, page, open, hello, ready } = await opening()
+  const { time } = (await p.call('snapshot')).items.find((i: { id: string }) => i.id === '18f0a1')
+  await open()
+  hello()
+  await ready()
+  const google = holdGoogle()
+  try {
+    // A newer mail is there. Neither the list nor the page knows of it.
+    google.has((file) => {
+      const { messages } = file.threads.find((t: { id: string }) => t.id === '18f0a1')
+      messages.push({ ...messages.at(-1), id: '18f0a9', internalDate: String(Number(messages.at(-1).internalDate) + 60_000) })
+    })
+    google.go()
+    // Gmail is asked right before the mark.
+    assertEquals((await p.call('setRead', { ids: ['18f0a1'], read: true, until: time })).refused[0].reason, 'news')
+    await p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, page)
+    assertEquals((p.others[0]!.args as { mail: { time: string } }).mail.time, time)
+  } finally {
+    google.end()
+  }
+  await plugin.deactivate?.()
+})
+
+Deno.test('a mail that left the list opens from its issue, and one that is gone does not', async () => {
+  const { p, told, open, hello, page } = await opening()
+  p.set({ from: 'label', label: 'work/clients' })
+  await until('another list', async () => (await listed(p)).total === 1)
+  const [{ id }] = (await p.call('snapshot')).items
+  const out = ['18f0a1', '18f0b1', '18f0c1'].find((x) => x !== id)!
+  assertEquals((await open({ id: out, about: undefined }).catch((e: unknown) => e)).code, 'notFound')
+  for (const gone of ['ffff', '../x', '']) assertEquals((await open({ id: gone }).catch((e: unknown) => e)).code, 'notFound')
+  assertEquals(p.views.length, 0)
+  await open({ id: out })
+  assertEquals([p.views[0]!.title === 'Mail', typeof p.views[0]!.meta], [false, 'string'])
+  assertEquals(hello(out).about, { key: 'HARB-212' })
+  await until('the mail is there', () => told.findLast((m) => m.head)?.head.state === 'ready')
+  // It can be marked as any other.
+  await p.press('read', 1)
+  assertEquals(p.others.map((o) => o.method), ['setRead'])
+  p.views[0]!.closed = true
+
+  // Google is slow: the click is good for 2 s only, so the view opens, and has its name once that is known.
+  const google = holdGoogle()
+  try {
+    const at = Date.now()
+    const slow = ['18f0a1', '18f0b1', '18f0c1'].find((x) => x !== id && x !== out)!
+    await open({ id: slow })
+    assertEquals([Date.now() - at < 1_800, p.views[1]!.options.title, p.views[1]!.title], [true, 'Mail', undefined])
+    // Pressed before anything is known of it: nothing of it was seen.
+    void p.mail({ do: 'issue', thread: slow, where: 'tab' }, { ...page, placement: 2 })
+    assertEquals((p.others.at(-1)!.args as { mail: { time: string } }).mail.time, '1970-01-01T00:00:00.000Z')
+    await open({ id: slow })
+    google.go()
+    await until('it has its name', () => Boolean(p.views.at(-1)!.title))
+  } finally {
+    google.end()
+  }
+  await p.ask({ do: 'signOut' })
+  assertEquals((await open({ id: out }).catch((e: unknown) => e)).reason, 'signedOut')
+  await plugin.deactivate?.()
+})
+
+Deno.test('Send goes where the last opening says, also when that is nowhere', async () => {
+  const { p, page, open } = await opening()
+  const claude = { newTab: { agent: 'claude' } }
+  const agent = async () => {
+    await p.mail({ do: 'issue', thread: '18f0a1', where: 'zone' }, page)
+    p.others.length = 0
+    p.answers(() => Promise.reject(new Error('no')))
+    await p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, page)
+    return (p.others[0]!.args as { agent: string | null }).agent
+  }
+  await open({ agent: 'claude' })
+  assertEquals([p.views[0]!.sendTo, await agent()], [claude, 'claude'])
+  await open({ agent: null })
+  assertEquals([p.views[0]!.sendTo, await agent()], [null, null])
+  await open({ agent: 'claude' })
+  // Not offered here: not the one from before either. The issue's view hears which it was, as the contract has it.
+  p.noAgent()
+  await open({ agent: 'codex' })
+  assertEquals([p.views.length, p.views[0]!.sendTo, await agent()], [1, null, 'codex'])
+  await plugin.deactivate?.()
+})
+
+Deno.test('an overlay that is marked read waits a moment for the issue, and stays when that is refused', async () => {
+  const { p, open, hello, told, said } = await opening()
+  const over = async (how: () => unknown) => {
+    p.views.length = told.length = 0
+    await p.call('setRead', { ids: ['18f0a1'], read: false })
+    await open({ where: 'overlay' })
+    hello()
+    await until('the mail is there', () => p.off.get('read 1') === false)
+    p.answers(how)
+    const at = Date.now()
+    await p.press('read', 1)
+    return [Boolean(p.views[0]!.closed), Date.now() - at] as const
+  }
+  const after = (ms: number, what: unknown) => () => new Promise((go) => setTimeout(() => go(what), ms))
+  const no = (reason: string) => ({ refused: [{ id: '10212', reason, text: 'Jira asks to wait.' }] })
+  assertEquals((await over(after(50, no('busy'))))[0], false)
+  assertEquals(said(), 'The issue is not marked read. Jira asks to wait.')
+  assertEquals((await over(after(50, no('news'))))[0], true)
+  assertEquals((await over(after(50, { done: ['10212'], refused: [] })))[0], true)
+  const [closed, ms] = await over(after(4_000, no('busy')))
+  assertEquals([closed, ms >= 1_400 && ms < 3_000], [true, true])
+  await new Promise((go) => setTimeout(go, 4_100 - ms))
   await plugin.deactivate?.()
 })
 

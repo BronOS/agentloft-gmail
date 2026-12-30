@@ -71,11 +71,20 @@ export class Abouts {
     this.#keep()
   }
 
-  /** The account is another: the names came from its mail. Answers the views that had one. */
+  /** The mail's time is known only now. */
+  dated(about, time) {
+    about.time = time
+    this.#keep()
+  }
+
+  /**
+   * The account is another: the names came from its mail. Answers the views that had one. What is kept goes in any case: it may be of views
+   * that were closed before a stop, which are not here.
+   */
   clear() {
     const had = [...this.#by.keys()]
     this.#by.clear()
-    if (had.length) this.#keep()
+    this.#keep()
     return had
   }
 

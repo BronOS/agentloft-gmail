@@ -46,10 +46,12 @@ In the agentloft checkout (`../agentloft`): `docs/plugins/guide.md` is the plugi
 - An agent gets nothing of a mail that the person had no way to see, unmarked: each word it gets has, on the page, a readable size, a colour
   apart from what is really painted behind it, and a place that can be scrolled to and is told about (random hostile mails,
   `e2e/gmail-seen.spec.ts`; `SEED=1 SEEDS=5000` for many more by hand).
-- What another plugin says a mail is about is checked as strictly as a mail (`test/about.test.mjs`), and only names an issue: it goes to
-  that plugin alone. The switch is outside `#mail`, so it is in no note and nothing an agent gets.
+- What another plugin says a mail is about is checked as strictly as a mail (`test/about.test.mjs`), counts only from the plugin that has the
+  issue, and only names it: it goes to that plugin alone, and to no guest. The switch is outside `#mail`, so it is in no note and nothing an agent gets.
 - The press on Issue is handed on before anything is waited for: agentloft hands a click on for 2 s only. To name another plugin in a call the
   manifest has to say `collects`; with `uses` alone only the project's pick can be asked.
+- Nothing is marked read that the person has not seen: a mark in an opened mail, and one another plugin asks for with `until`, goes up to a
+  time, and Gmail is asked right before it (`a mark up to a time asks Gmail right before it`, `test/source.test.mjs`).
 - No loop over a mail grows faster than the mail (`four times the mail is about four times the work`).
 - `http.js` calls only the addresses it lists: GET, and one POST, `threads/{id}/modify`, with only `UNREAD` (`test/http.test.mjs`).
 - No token, secret, address or mail is in a log, an error or a file but the plugin's own storage, which has the list and no whole mail

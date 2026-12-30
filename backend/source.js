@@ -51,6 +51,7 @@ const FAILED = {
   cancelled: ['signedOut', 'Gmail was signed out meanwhile.'],
   busy: ['busy', 'Gmail asks to wait. Try again in a few minutes.'],
   network: ['offline', 'Gmail cannot be reached.'],
+  news: ['news', 'Something newer came in it.'],
 }
 const whyOf = (e) => {
   if (e?.name === 'AccountError' && e.why === 'network') return FAILED.network
@@ -70,6 +71,7 @@ export function scopeText(scope) {
   const what = { inbox: 'Inbox', primary: 'Inbox, Primary only', label: `Label “${cut(scope.label, 80)}”` }[scope.from]
   return `${what}, last ${scope.days} days`
 }
+const isAfter = (time, until) => Date.parse(time) > Date.parse(until)
 const cancelled = () => new GmailError('cancelled', 'It was given up.')
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -142,9 +144,17 @@ export class Source {
     this.#keep = new Keep({ store: storage, time, warn })
     this.#feed = new Feed({ emit, time, state: { state: 'signedOut', text: '', at: null } })
     this.#marks = new Marks({
-      send: (id, read) => {
-        const owner = this.#owner
-        return this.#fourMarks(() => this.#ask('setUnread', { thread: id, unread: !read }, { owner, ceiling: CEILING.mark }))
+      send: (id, read, until) => {
+        const how = { owner: this.#owner, ceiling: CEILING.mark }
+        return this.#fourMarks(async () => {
+          // Asked now, for a mark may have waited, and the list hears of a new mail only at its next look.
+          if (until !== undefined) {
+            const now = keptOf({ ...(await this.#ask('thread', { thread: id }, how)), id }, '')
+            if (!now) throw new GmailError('notFound', 'Nothing of it is left.')
+            if (isAfter(now.time, until)) throw new GmailError('news', 'Something newer came in it.')
+          }
+          return this.#ask('setUnread', { thread: id, unread: !read }, how)
+        })
       },
       done: (id, read) => {
         const kept = this.#box.get(id)
@@ -269,13 +279,15 @@ export class Source {
       // One that is open can be marked after it left the list too.
       const there = this.#box.has(id) || this.#o.mails?.holds(id)
       const time = this.#box.get(id)?.time ?? this.#o.mails?.time(id)
-      if (there && until !== undefined && Date.parse(time) > Date.parse(until)) {
-        refused.push({ id, reason: 'news', text: 'Something newer came in it.' })
+      // Known here already: Gmail need not be asked, and it never shows as marked.
+      if (there && until !== undefined && isAfter(time, until)) {
+        const [reason, text] = FAILED.news
+        refused.push({ id, reason, text })
         return
       }
       try {
         if (!there) throw new GmailError('notFound', 'It is not in the list.')
-        await this.#own(() => this.#marks.set(id, read))
+        await this.#own(() => this.#marks.set(id, read, until))
         done.push(id)
       } catch (e) {
         // Gmail may have taken it all the same.
@@ -324,6 +336,17 @@ export class Source {
   item(id) {
     const kept = this.#box.get(id)
     return kept && { title: kept.title, from: kept.from, time: kept.time, read: this.#marks.of(id, kept.read) }
+  }
+
+  /** The same of a thread that is not in the list, archived or too old for it, as Gmail has it now. `null`: Gmail has none of that id. */
+  async find(id) {
+    let kept
+    try {
+      kept = keptOf({ ...(await this.outline(id)), id }, '')
+    } catch (e) {
+      if (e?.kind !== 'notFound') throw e
+    }
+    return kept ? { title: kept.title, from: kept.from, time: kept.time, read: kept.read } : null
   }
 
   /** A thread with its text, as Gmail answers it. */

@@ -5,6 +5,7 @@ import { AxeBuilder, expect, freshProject, inStrip, signInTrusted, test, topTab,
 import { GMAIL, googleDaemon } from './google.ts'
 import { leave, linkInbox, linkTracker, row, signInToGmail, TRACKER, trackerSays, view, type Issue } from './inbox.ts'
 import { ISSUE_MAIL, PLAIN } from './mails.ts'
+import { needsOpenFor } from '../testkit/inbox.mjs'
 
 test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: process.platform !== 'darwin' }, viewport: { width: 1280, height: 860 } })
 test.describe.configure({ timeout: 180_000 })
@@ -31,6 +32,7 @@ async function shots(page: Page, name: string) {
 }
 
 test('a mail from Jira: its issue, from there the mail with the switch, back to the issue, and one mark for both', async ({ context, page }) => {
+  needsOpenFor()
   const g = await googleDaemon()
   try {
     g.gmail({ threads: [ISSUE_MAIL, PLAIN], attachments: {} })
@@ -132,6 +134,22 @@ test('a mail from Jira: its issue, from there the mail with the switch, back to 
     expect(await asked(page)).toEqual({ key: 'HARB-212', mail: given, where: 'tab', agent: 'claude' })
     await expect(topTab(page, 'HARB-212')).toHaveAttribute('aria-selected', 'true')
     await expect(strip(page)).toHaveCount(0)
+
+    // Archived, it is in no list any more, and opens from its issue all the same.
+    const archived = { ...ISSUE_MAIL, messages: ISSUE_MAIL.messages.map((m) => ({ ...m, labelIds: ['UNREAD'] })) }
+    g.gmail({ threads: [archived, PLAIN], attachments: {} })
+    await client.call('plugin.settings.set', { plugin: GMAIL, key: 'days', value: '30' })
+    await leave(page)
+    await expect(about).toHaveCount(0)
+    await issue(page).getByRole('button', { name: 'Mail' }).click()
+    await expect(strip(page)).toBeVisible()
+    await expect(mail(page).getByText('added a comment')).toBeVisible()
+    await expect(topTab(page, '[JIRA] (HARB-212)')).toHaveAttribute('aria-selected', 'true')
+    await press(page)
+    await expect(issue(page).locator('#asked')).toBeVisible()
+    g.gmail({ threads: [ISSUE_MAIL, PLAIN], attachments: {} })
+    await client.call('plugin.settings.set', { plugin: GMAIL, key: 'days', value: '7' })
+    await expect(about).toBeVisible()
 
     // Without the tracker Inbox opens it as a mail, and then it has no switch.
     await client.call('plugin.enable', { plugin: TRACKER, project, on: false })
