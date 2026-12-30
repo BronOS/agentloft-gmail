@@ -163,6 +163,10 @@ test('one that left the list is still open, and can still be marked', limit, asy
   await w.pass(3 * MINUTE)
   assert.equal(w.item('a'), undefined)
   assert.deepEqual([page.head().state, page.head().notice], ['ready', null], 'archived is not gone')
+  // Its time is known from what was read of it.
+  const [time, late] = [new Date(w.clock.wall).toISOString(), w.mails.time('a')]
+  assert.ok(late < time)
+  assert.equal((await w.source.setRead({ ids: ['a'], read: true, until: new Date(Date.parse(late) - 1).toISOString() })).refused[0].reason, 'news')
   assert.equal(await w.mails.mark('a'), true)
   assert.equal(w.count('modify'), 1)
 })

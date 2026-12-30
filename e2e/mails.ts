@@ -166,3 +166,19 @@ export const hostile = (inside: string) =>
       <img src="${WEB}/inside.png" alt="led inside" width="50" height="50"><img src="${WEB}/local.png" alt="led to the router" width="50" height="50"><img src="http://${inside}/direct.png" alt="inside" width="50" height="50"><img src="http://localhost/x.png" alt="localhost" width="50" height="50">
       <img src="${WEB}/svg.png" alt="a drawing" width="50" height="50"><img src="${WEB}/huge.png" alt="a huge one" width="50" height="50"><img src="${WEB}/good-50x50.png" alt="a good one" width="50" height="50">`,
   })
+
+/** Jira's mail about an issue: who did what, and the comment. Its colours are its own, as in the mails of the real one. */
+export const ISSUE_MAIL = thread('19f0', {
+  id: '19f0',
+  from: '"Marek Novak (Jira)" <jira@harbor.example>',
+  subject: '[JIRA] (HARB-212) The retry of the payments answers twice',
+  ago: 12,
+  snippet: 'Marek Novak commented',
+  html: `<table width="560" cellpadding="0" cellspacing="0" bgcolor="#ffffff"><tr><td style="padding:16px 20px;color:#172b4d;font-size:14px">
+    <p style="color:#44546f">Harbor / HARB-212</p>
+    <div style="font-size:20px;font-weight:bold;margin:0 0 12px">The retry of the payments answers twice</div>
+    <p><b>Marek Novak</b> added a comment:</p>
+    <blockquote style="border-left:3px solid #dcdfe4;margin:0 0 16px;padding-left:12px">Both requests had the same key, so the second one is ours. I would wait 30 seconds before the first retry. Can you try that on the test shop?</blockquote>
+    <p><a href="https://harbor.example/browse/HARB-212" style="background:#0c66e4;color:#ffffff;padding:8px 12px;border-radius:3px;text-decoration:none">View issue</a></p>
+    <p style="color:#44546f;font-size:12px">This message was sent by Harbor’s Jira because you watch HARB-212.</p></td></tr></table>`,
+})

@@ -16,11 +16,15 @@ In the agentloft checkout (`../agentloft`): `docs/plugins/guide.md` is the plugi
   nothing of Gmail), `keep.js` keeps the list.
 - `mails.js` has what is open. `sanitize.js` makes a mail's HTML a tree of allowed elements, `views/mail/draw.js` builds them one by one.
   `saying.js` makes the text an agent gets.
+- `about.js`: which issue the mail of a view is about, for one that was opened from a tracker ("Mails about an item" in the contract). `main.ts`
+  has the press on the switch, and the mark that is the issue's too.
 - `views/settings/` is the Account card in Settings, `views/mail/` one conversation: `places` in `mails.js` says which of
   its messages is new, open or folded, as it was when the person opened it (`placesOf`, `document.js`).
 - `testkit/agentloft.mjs`: the one place that finds the agentloft checkout. `testkit/google/`: Google for the tests: the sign-in and token
   server, the file that takes the place of `backend/google.js`, `mailbox.js`, which answers as Gmail's reference says, and `pictures.ts`, the
   servers a mail's pictures are on.
+- `testkit/tracker/`: a made-up tracker, with the real Inbox in `e2e/mail-issue.spec.ts`; `testkit/inbox.mjs` finds that plugin
+  (`../agentloft-inbox`, or `AGENTLOFT_INBOX`).
 - `e2e/agentloft.ts`: what the specs take from the checkout. `e2e/google.ts` links a copy of the plugin, with Google's stand-in in it, in a
   test daemon. `gmail-look.spec.ts` and `gmail-seen.spec.ts` need no daemon: the plugin's page alone, with a stand-in for `view.js`.
 
@@ -41,6 +45,10 @@ In the agentloft checkout (`../agentloft`): `docs/plugins/guide.md` is the plugi
 - An agent gets nothing of a mail that the person had no way to see, unmarked: each word it gets has, on the page, a readable size, a colour
   apart from what is really painted behind it, and a place that can be scrolled to and is told about (random hostile mails,
   `e2e/gmail-seen.spec.ts`; `SEED=1 SEEDS=5000` for many more by hand).
+- What another plugin says a mail is about is checked as strictly as a mail (`test/about.test.mjs`), and only names an issue: it goes to
+  that plugin alone. The switch is outside `#mail`, so it is in no note and nothing an agent gets.
+- The press on Issue is handed on before anything is waited for: agentloft hands a click on for 2 s only. To name another plugin in a call the
+  manifest has to say `collects`; with `uses` alone only the project's pick can be asked.
 - No loop over a mail grows faster than the mail (`four times the mail is about four times the work`).
 - `http.js` calls only the addresses it lists: GET, and one POST, `threads/{id}/modify`, with only `UNREAD` (`test/http.test.mjs`).
 - No token, secret, address or mail is in a log, an error or a file but the plugin's own storage, which has the list and no whole mail

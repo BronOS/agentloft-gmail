@@ -12,6 +12,15 @@
     <script type="module" src="mail.js"></script>
   </head>
   <body>
+    <!-- Only in a view that was opened from the issue its mail is about. Outside of what notes are on. -->
+    <header id="both" hidden>
+      <fieldset class="al-seg">
+        <legend class="al-sr">Show</legend>
+        <label><input type="radio" name="shows" value="issue" autocomplete="off" /><span id="named"></span></label>
+        <label><input type="radio" name="shows" value="mail" autocomplete="off" checked />Mail</label>
+      </fieldset>
+      <span id="said" role="status"></span>
+    </header>
     <div id="told" role="status">
       <div class="al-notice" id="notice" hidden>
         <div class="al-notice-text">

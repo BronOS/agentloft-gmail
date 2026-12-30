@@ -148,6 +148,16 @@ export class Mails {
     return Boolean(e) && !this.#notIn(e)
   }
 
+  /** When the newest thing in it happened, as its item says or said it; undefined when that is not known. */
+  time(id) {
+    return this.#o.source().item(id)?.time ?? this.#open.get(id)?.doc?.time
+  }
+
+  isRead(id) {
+    const e = this.#open.get(id)
+    return e ? this.#isRead(e) : (this.#o.source().item(id)?.read ?? false)
+  }
+
   /** What a look has found of a thread; `null`: Gmail has none of that id now. */
   seen(id, thread) {
     const e = this.#open.get(id)

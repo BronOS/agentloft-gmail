@@ -16,7 +16,7 @@ import { Feed } from './feed.js'
 import { GmailError } from './http.js'
 import { Keep } from './keep.js'
 import { background, CEILING, lanes, Latch, MINUTE, Pace, UNITS } from './limit.js'
-import { clean, cut, isKept, itemOf, keptOf, MAX } from './model.js'
+import { clean, cut, isKept, isTime, itemOf, keptOf, MAX } from './model.js'
 import { poll } from './poll.js'
 import { Marks } from './readstate.js'
 import { textOf } from './saying.js'
@@ -126,7 +126,7 @@ export class Source {
    * @param {{ account: import('./account.js').Account, storage: object, emit: (project: string, event: string, data: object) => Promise<void>,
    *   time: import('./limit.js').Time, warn: (what: string) => void, changed: () => void,
    *   refusal: (code: string, message: string, more?: object) => Error, random?: () => number,
-   *   mails?: { holds(id: string): boolean, seen(id: string, thread: object | null): void, shown(): void } }} o
+   *   mails?: { holds(id: string): boolean, time(id: string): string | undefined, seen(id: string, thread: object | null): void, shown(): void } }} o
    *   `refusal` makes the errors a caller gets; `changed` is told when `problem` may be another; `mails` are the opened ones
    *   (mails.js): each hears what a look finds of its thread, and that the list may be another
    */
@@ -254,17 +254,23 @@ export class Source {
   }
 
   async setRead(args) {
-    const { ids, read } = args ?? {}
+    const { ids, read, until } = args ?? {}
     if (!Array.isArray(ids) || !ids.length || ids.length > MOST_IDS || !ids.every((i) => typeof i === 'string')) {
       throw this.#o.refusal('badParams', `ids are 1 to ${MOST_IDS} ids of items`)
     }
     if (typeof read !== 'boolean') throw this.#o.refusal('badParams', 'read is true or false')
+    if (until !== undefined && !isTime(until)) throw this.#o.refusal('badParams', 'until is a time in UTC, or left out')
     if (this.#marks.full) throw this.#o.refusal('limited', 'Too many marks are on their way to Gmail.', { retryMs: 10_000 })
     const done = []
     const refused = []
     const one = async (id) => {
       // One that is open can be marked after it left the list too.
       const there = this.#box.has(id) || this.#o.mails?.holds(id)
+      const time = this.#box.get(id)?.time ?? this.#o.mails?.time(id)
+      if (there && until !== undefined && Date.parse(time) > Date.parse(until)) {
+        refused.push({ id, reason: 'news', text: 'Something newer came in it.' })
+        return
+      }
       try {
         if (!there) throw new GmailError('notFound', 'It is not in the list.')
         await this.#own(() => this.#marks.set(id, read))
@@ -312,10 +318,10 @@ export class Source {
 
   // For an opened mail (mails.js). All of it is asked for the account there is, at the pace of a text.
 
-  /** What the list says of a thread, with the mark on its way: { title, from, read }; undefined when it is not in it. */
+  /** What the list says of a thread, with the mark on its way: { title, from, time, read }; undefined when it is not in it. */
   item(id) {
     const kept = this.#box.get(id)
-    return kept && { title: kept.title, from: kept.from, read: this.#marks.of(id, kept.read) }
+    return kept && { title: kept.title, from: kept.from, time: kept.time, read: this.#marks.of(id, kept.read) }
   }
 
   /** A thread with its text, as Gmail answers it. */

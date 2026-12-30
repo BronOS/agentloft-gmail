@@ -147,8 +147,8 @@ export function placesOf({ messages, left }) {
 
 /**
  * The document of a thread, or null when nothing of it can be shown. `me`: the person's address.
- * @returns {{ title: string, who: string, people: string, read: boolean, history: string, left: number, messages: object[] } | null}
- *   `left`: how many older messages are not in it
+ * @returns {{ title: string, who: string, people: string, read: boolean, time: string, history: string, left: number, messages: object[] } | null}
+ *   `time`: as its item has it. `left`: how many older messages are not in it
  */
 export function documentOf(thread, me = '') {
   const kept = keptOf(thread, '')
@@ -186,7 +186,7 @@ export function documentOf(thread, me = '') {
       ...body,
     })
   }
-  return { title: kept.title, who: kept.from?.name ?? kept.from?.address ?? '', people: wroteIn(messages), read: kept.read, history: String(thread.historyId ?? ''), left: all.length - messages.length, messages }
+  return { title: kept.title, who: kept.from?.name ?? kept.from?.address ?? '', people: wroteIn(messages), read: kept.read, time: kept.time, history: String(thread.historyId ?? ''), left: all.length - messages.length, messages }
 }
 
 const LINE = '-----'

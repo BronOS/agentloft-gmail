@@ -197,6 +197,20 @@ test('a mark shows at once, goes to Gmail, and the feed is told', limit, async (
   agrees(w)
 })
 
+test('a mark up to a time: a mail with something newer is refused as news, and nothing of it changes', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  const { time } = w.item('a')
+  const before = new Date(Date.parse(time) - 1).toISOString()
+  assert.deepEqual(await w.source.setRead({ ids: ['a', 'nobody'], read: true, until: before }), {
+    done: [],
+    refused: [{ id: 'a', reason: 'news', text: 'Something newer came in it.' }, { id: 'nobody', reason: 'notFound', text: 'It is no longer in Gmail.' }],
+  })
+  assert.deepEqual([w.count('modify'), w.item('a').read], [0, false])
+  assert.deepEqual(await w.source.setRead({ ids: ['a'], read: true, until: time.replace('.000Z', 'Z') }), { done: ['a'], refused: [] })
+  assert.equal(w.item('a').read, true)
+})
+
 test('a look that runs while a mark is under way: an older answer never undoes the mark', limit, async () => {
   const w = world({ mailbox: three() })
   await w.begin()
@@ -1071,7 +1085,7 @@ test('a mail that is broken, hostile or huge costs itself alone', limit, async (
 test('what it refuses, and what it never says', limit, async () => {
   const w = world({ mailbox: three() })
   await w.begin()
-  for (const bad of [undefined, {}, { ids: [], read: true }, { ids: [1], read: true }, { ids: ['a'], read: 'yes' }, { ids: Array(101).fill('a'), read: true }]) {
+  for (const bad of [undefined, {}, { ids: [], read: true }, { ids: [1], read: true }, { ids: ['a'], read: 'yes' }, { ids: ['a'], read: true, until: 'today' }, { ids: ['a'], read: true, until: null }, { ids: Array(101).fill('a'), read: true }]) {
     await assert.rejects(w.source.setRead(bad), { code: 'badParams' })
   }
   assert.throws(() => w.source.snapshot({ after: 7 }), { code: 'badParams' })

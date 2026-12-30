@@ -43,8 +43,12 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
   const buttons: { label: string; busy: boolean; view: number }[] = []
   const links: { url: string; client: unknown }[] = []
   let refuseAgent = false
+  /** What was asked of other plugins' feeds, and how they answer. */
+  const others: { to: string; project: string; method: string; args: unknown; options: unknown }[] = []
+  let answer: (method: string) => unknown = () => null
   const events: { project: string; event: string; data: { state?: { state: string } } }[] = []
   const ctx = {
+    plugin: { id: 'bronos.gmail' },
     secrets: {
       get: (k: string) => Promise.resolve(secrets.get(k) ?? null),
       set: (k: string, v: string) => (secrets.set(k, v), Promise.resolve()),
@@ -61,6 +65,11 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
     },
     services: {
       provide: (name: string, impl: Record<string, Handler>) => ((service = impl), assertEquals(name, 'inbox-feed'), reg),
+      use: (name: string, { to, project }: { to: string; project: string }) => {
+        assertEquals(name, 'inbox-feed')
+        const ask = (method: string) => async (args: unknown, options: unknown) => (others.push({ to, project, method, args, options }), await answer(method))
+        return { openFor: ask('openFor'), setRead: ask('setRead') }
+      },
       // deno-lint-ignore no-explicit-any -- whatever the plugin sends
       emit: (_: string, event: string, data: any, { project }: { project: string }) => (events.push({ project, event, data }), Promise.resolve()),
     },
@@ -94,7 +103,7 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
         return Promise.resolve({ placement: v.placement, ...says(v) })
       },
       list: () =>
-        Promise.resolve(views.filter((v) => !v.closed).map((v) => ({ placement: v.placement, key: v.options.key, host: v.options.host, ...says(v), close: () => ((v.closed = true), Promise.resolve()) }))),
+        Promise.resolve(views.filter((v) => !v.closed).map((v) => ({ placement: v.placement, key: v.options.key, host: v.options.host, project: 'p1', ...says(v), close: () => ((v.closed = true), Promise.resolve()) }))),
       onItemText: (view: string, h: Handler) => ((on[`text ${view}`] = h), reg),
       onMessage: (view: string, h: Handler) => ((on[view] = h), reg),
       watch: (view: string, h: Handler) => (view === 'mail' ? ((on.pages = h), h([])) : h([{ post: (m: unknown) => (posted.push(m), Promise.resolve()) }]), Promise.resolve(reg)),
@@ -108,6 +117,8 @@ async function started(kept: Record<string, string> = {}, before: { marks?: Map<
     views,
     buttons,
     links,
+    others,
+    answers: (how: (method: string) => unknown) => (answer = how),
     /** The agents there are, or none that is offered. */
     noAgent: () => (refuseAgent = true),
     /** What the mail's page, its header's buttons and core ask. */
@@ -279,6 +290,75 @@ Deno.test('open: one view for a conversation, with the agent asked for or the pe
   await p.ask({ do: 'signOut' })
   await until('the title is gone', () => p.views[1]!.title === 'Mail')
   assertEquals(p.views[1]!.meta, null)
+  assertEquals(p.logged, [])
+  await plugin.deactivate?.()
+})
+
+Deno.test('a mail about an issue: the switch, the press on it at once, and one mark for both', async () => {
+  const p = await started(KEPT)
+  await until('the list is read', async () => (await listed(p)).total === 3)
+  await p.call('setRead', { ids: ['18f0a1'], read: false })
+  const { time } = (await p.call('snapshot')).items.find((i: { id: string }) => i.id === '18f0a1')
+  const about = { source: 'bronos.jira', key: 'HARB-212', id: '10212' }
+  const open = (more: object = {}) => p.call('open', { id: '18f0a1', where: 'tab', agent: null, ...more })
+  await open({ about })
+  // deno-lint-ignore no-explicit-any -- what a page is told
+  const told: any[] = []
+  const page = { instance: 'i1', placement: 1, from: OWNER, post: (m: unknown) => (told.push(m), Promise.resolve()) }
+  const hello = () => p.mail({ do: 'hello', thread: '18f0a1', account: (p.views[0]!.options.params as { account: string }).account }, page)
+  p.pages([page])
+  assertEquals(hello().about, { key: 'HARB-212' })
+  await until('the mail is there', () => told.findLast((m) => m.head)?.head.state === 'ready')
+
+  // The click is handed on before anything is waited for.
+  p.answers(() => Promise.reject(Object.assign(new Error('no'), { code: 'refused', reason: 'noProvider' })))
+  const press = p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, page)
+  const args = { key: 'HARB-212', mail: { source: 'bronos.gmail', id: '18f0a1', time, read: false }, where: 'tab', agent: null }
+  assertEquals(p.others, [{ to: 'bronos.jira', project: 'p1', method: 'openFor', args, options: { hand: true } }])
+  assertEquals(await press, { failed: 'The issue’s plugin is off in this project.' })
+  assertEquals(p.views[0]!.closed, undefined)
+  for (const where of [undefined, 'zone']) assertEquals(typeof (await p.mail({ do: 'issue', thread: '18f0a1', where }, page)).failed, 'string')
+  assertEquals(p.others.length, 1)
+
+  const said = () => told.findLast((m) => m.about)?.said
+  const marks = [
+    [() => ({ done: ['10212'], refused: [] }), ''],
+    [() => ({ done: [], refused: [{ id: '10212', reason: 'news', text: 'There is more.' }] }), ''],
+    [() => ({ done: [], refused: [{ id: '10212', reason: 'refused', text: 'Jira\u202e says no.' }] }), 'The issue is not marked read. Jira says no.'],
+    [() => Promise.reject(new Error('gone')), 'The issue is not marked unread. Its plugin could not be asked.'],
+    [() => null, ''],
+  ] as const
+  for (const [i, [how, line]] of marks.entries()) {
+    p.answers(how)
+    p.others.length = 0
+    await p.press('read', 1)
+    assertEquals(p.others, [{ to: 'bronos.jira', project: 'p1', method: 'setRead', args: { ids: ['10212'], read: i % 2 === 0, until: time }, options: { timeoutMs: 60_000 } }])
+    await until(`it is said, or nothing: ${line}`, () => said() === line)
+  }
+
+  // After a stop it is there still. Opened again without it, or with a bad one, it is a mail like any other.
+  await plugin.deactivate?.()
+  const again = await started(Object.fromEntries(p.secrets), { marks: p.marks, views: p.views })
+  assertEquals(again.mail({ do: 'hello', thread: '18f0a1' }, page).about, { key: 'HARB-212' })
+  await plugin.deactivate?.()
+  const others = [[{}, null], [{ about: { ...about, key: 'harb-212' } }, null], [{ about: { source: 'bronos.jira', key: 'HARB-9' } }, { key: 'HARB-9' }]] as const
+  for (const [other, want] of others) {
+    p.views.length = 0
+    await open({ about })
+    p.views.length = 0
+    await open(other)
+    assertEquals([hello().about, told.findLast((m) => 'about' in m).about], [want, want])
+  }
+  // Not in the tracker's list: there is nothing to mark there.
+  p.others.length = 0
+  await p.press('read', 1)
+  assertEquals(p.others, [])
+  // The press closes the mail once the issue is there.
+  p.answers(() => null)
+  assertEquals([await p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, page), p.views[0]!.closed], [null, true])
+  assertEquals((await p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, { ...page, placement: 9 })).failed, 'It is no longer known which issue this is.')
+  await p.ask({ do: 'signOut' })
+  await until('its name is gone too', () => !p.marks.has('abouts') && told.findLast((m) => 'about' in m).about === null)
   assertEquals(p.logged, [])
   await plugin.deactivate?.()
 })

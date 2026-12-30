@@ -163,6 +163,33 @@ for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
   }, { capture: true, passive: true })
 }
 
+// ---- the issue it is about -----------------------------------------------------------------------------------------------------
+
+const [showsIssue, showsMail] = document.getElementsByName('shows')
+/** `now`: { key } of the issue, or null for a mail like any other. `said`: a line on what could not be done there. */
+function about(now, said = '') {
+  $('both').hidden = !now
+  $('named').textContent = now ? `Issue ${now.key}` : ''
+  $('said').textContent = said
+}
+let going = false
+/** By a press or an arrow key. Then this view goes; while it is here, it shows the mail. */
+showsIssue.addEventListener('change', async () => {
+  $('said').textContent = ''
+  if (going) return
+  going = true
+  const answer = await view.request({ do: 'issue', thread, where: view.host }, { timeoutMs: 15_000 }).catch(() => ({ failed: 'The issue could not be opened. Try once more.' }))
+  going = false
+  const focused = document.activeElement === showsIssue
+  showsMail.checked = true
+  if (focused) showsMail.focus()
+  $('said').textContent = answer?.failed ?? ''
+})
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--both', `${$('both').offsetHeight}px`)
+  align()
+}).observe($('both'))
+
 // ---- a message ---------------------------------------------------------------------------------------------------------------
 
 function when(time) {
@@ -356,13 +383,16 @@ function edge(body) {
 
 view.onMessage((message) => {
   if (message?.head) show(message.head)
+  if (message?.about !== undefined) about(message.about, message.said)
   const p = message?.picture
   const m = p && messages.get(p.message)
   if (m) place(m, p.id, p)
 })
 const hello = async () => {
   const head = await view.request({ do: 'hello', thread, account }).catch(() => null)
-  if (head) show(head)
+  if (!head) return
+  about(head.about)
+  show(head)
 }
 view.onReconnect(hello)
 tell({ state: 'loading', notice: null })

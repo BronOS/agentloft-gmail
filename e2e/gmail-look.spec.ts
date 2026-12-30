@@ -23,9 +23,11 @@ export const view = { ready: Promise.resolve(), params: { thread: 't', account: 
 const NONE = { left: 0, busy: false, failed: 0, later: false, rest: 0 }
 let doc: Doc
 let places: Map<string, string>
-const head = () => ({ state: 'ready', notice: null, title: doc.title, people: doc.people, left: doc.left, messages: doc.messages.map((m) => ({ ...m, place: places.get(m.id), web: { ...NONE, left: m.pictures.length }, own: NONE })) })
+let about: object | null = null
+const head = () => ({ about, state: 'ready', notice: null, title: doc.title, people: doc.people, left: doc.left, messages: doc.messages.map((m) => ({ ...m, place: places.get(m.id), web: { ...NONE, left: m.pictures.length }, own: NONE })) })
 
-async function open(page: Page, conversation: unknown, { width = 1080, height = 760 } = {}) {
+async function open(page: Page, conversation: unknown, { width = 1080, height = 760, issue = '' } = {}) {
+  about = issue ? { key: issue } : null
   doc = documentOf(conversation, ME)
   places = placesOf(doc)
   await page.setViewportSize({ width, height })
@@ -118,6 +120,26 @@ test('below a long mail the page opens at what is new, and stays there until the
   // What is there stays where it is, whatever is said of it later.
   await now(page, more, Object.fromEntries(more.messages.map((m) => [m.id, 'old'])))
   await expect(page.locator('#new .msg')).toHaveCount(3)
+})
+
+test('a mail about an issue: the switch stays over the page, and what the page opens at stands below it', async ({ page }) => {
+  await open(page, lamps(30), { height: 500, issue: 'HARB-212' })
+  const strip = page.locator('#both')
+  const below = async () => (await top(page, '#new')) - (await strip.evaluate((s) => Math.round(s.getBoundingClientRect().bottom)))
+  await expect.poll(below).toBe(12)
+  expect([await scrolled(page) > 0, await top(page, '#both')]).toEqual([true, 0])
+  await expect(page.getByRole('radio', { name: 'Mail' })).toBeChecked()
+  // A line in it may need more room, and what is new gives way.
+  await page.setViewportSize({ width: 380, height: 500 })
+  await page.evaluate((m) => (window as unknown as { tell: (m: unknown) => void }).tell(m), { about: { key: 'HARB-212' }, said: 'The issue is not marked read. Jira asks to wait. Try again in a few minutes.' })
+  await expect.poll(async () => (await strip.boundingBox())!.height).toBeGreaterThan(60)
+  await expect.poll(below).toBe(12)
+  // Nothing of it is in what the notes are on.
+  await expect(page.locator('#mail #both')).toHaveCount(0)
+  // Opened again for nothing it goes.
+  await page.evaluate(() => (window as unknown as { tell: (m: unknown) => void }).tell({ about: null, said: '' }))
+  await expect(strip).toBeHidden()
+  await expect.poll(() => top(page, '#new')).toBe(12)
 })
 
 test('where what is new is in sight the page opens at its top', async ({ page }) => {

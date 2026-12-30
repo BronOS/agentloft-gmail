@@ -257,6 +257,9 @@ export function keptOf(thread, me, history = '') {
 
 export const isId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)
 
+/** Whether it is a time as the feed has them: ISO 8601 in UTC. */
+export const isTime = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(v) && !Number.isNaN(Date.parse(v))
+
 /** Whether something read back from the storage is what `keptOf` made. */
 export const isKept = (k) =>
   isId(k?.id) &&
