@@ -117,6 +117,24 @@ test('Mark read is Gmail’s answer: the page says what it refused, and changes 
   assert.equal(await w.mails.mark('nothing'), null)
 })
 
+test('Mark read is about what the page has: not about a mail that only the list knows of', limit, async () => {
+  const w = await opened()
+  const page = w.page('a')
+  await w.settle()
+  const held = gate()
+  w.before = ({ name }) => (name === 'whole' ? held : undefined)
+  w.mailbox.put({ id: 'a', messages: [message('a', { labels: unread }), message('a2', { ago: 1, labels: unread })] })
+  await w.pass(3 * MINUTE)
+  assert.deepEqual([w.item('a').rev, ids(page.head())], ['a2', ['a']])
+  assert.equal(await w.mails.mark('a'), null)
+  assert.deepEqual([w.count('modify'), page.head().notice.text], [0, 'A new message came that is not on this page yet. It comes by itself. Press Mark read to try once more.'])
+  held.open()
+  await w.settle()
+  assert.deepEqual(ids(page.head()), ['a', 'a2'])
+  assert.equal(await w.mails.mark('a'), true)
+  assert.deepEqual([w.count('modify'), page.head().notice], [1, null])
+})
+
 test('what was unread at the opening stays new while it is open; what comes is new too; opened again it is looked at anew', limit, async () => {
   const places = (page) => page.head().messages.map((m) => m.place).join(' ')
   const all = [message('a1', { ago: 9 }), message('a2', { ago: 8 }), message('a3', { ago: 7, labels: ['SENT'] }), message('a4', { ago: 6, labels: unread }), message('a5', { ago: 5, labels: unread })]

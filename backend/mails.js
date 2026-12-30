@@ -35,6 +35,8 @@ const NOT_IN = {
   other: { why: 'other', title: 'This mail is from an earlier sign-in', text: 'Gmail was signed in anew since, maybe with another Google account. Close this, and open the mail from Inbox again.' },
 }
 
+const UNSEEN = 'A new message came that is not on this page yet. It comes by itself.'
+
 export class Mails {
   /** By thread id: { id, owner, doc, ids, places, trouble, failedAt, loading, stale, known, behind, listed, read, marking, unmarked, pictures, over, usedAt }. */
   #open = new Map()
@@ -126,7 +128,10 @@ export class Mails {
     this.#label(e)
     let refused
     try {
-      refused = (await this.#o.source().setRead({ ids: [id], read })).refused[0]?.text
+      // Only what was read for its page: the list may know of a newer mail that is not there yet.
+      const until = read ? e.doc?.time : undefined
+      const [no] = (await this.#o.source().setRead({ ids: [id], read, until })).refused
+      refused = no?.reason === 'news' ? UNSEEN : no?.text
     } catch (err) {
       refused = err?.message ?? 'Gmail did not do it.'
     }
