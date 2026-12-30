@@ -56,8 +56,9 @@ export function textOf(nodes, bare = false, { quotes = true } = {}) {
       out.push(shown)
       if (n.t === 'a') {
         const { href } = n.a
+        // Its words are the address: `https`, `www.` or a slash at the end may be missing in them, but they never say `https` for `http`.
         const short = (v) => v.replace(/^https?:\/\/(www\.)?|\/$/g, '')
-        if (short(words) !== short(href)) out.push(` <${href.length > 200 ? `${href.slice(0, 200)}…` : href}>`)
+        if (short(words) !== short(href) || (words.startsWith('https:') && href.startsWith('http:'))) out.push(` <${href.length > 200 ? `${href.slice(0, 200)}…` : href}>`)
       }
     }
     out.push(edge)

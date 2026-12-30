@@ -344,6 +344,14 @@ test('a mail that is passed on is what this one is for: it is not folded, and ol
   assert.equal(plain('Yes\n\nOn Mon, Ann wrote:\n> old'), true)
 })
 
+test('an agent gets the address behind a link whose words are not that address, https in place of http too', () => {
+  const say = (words, href) => textOf(all(`<a href="${href}">${words}</a>`).tree)
+  assert.equal(say('https://bank.example/login', 'http://bank.example/login'), 'https://bank.example/login <http://bank.example/login>')
+  for (const words of ['http://bank.example/login', 'bank.example/login', 'http://www.bank.example/login/']) assert.equal(say(words, 'http://bank.example/login'), words)
+  assert.equal(say('http://bank.example/', 'https://bank.example/'), 'http://bank.example/', 'it is no less than it says')
+  assert.equal(say('docs.bank.example', 'https://bank.example/'), 'docs.bank.example <https://bank.example/>')
+})
+
 test('the signs of a list are numbers or dots, the same for the page and an agent, and never words', () => {
   const say = (html) => textOf(all(html).tree)
   // Letters would say what the sender likes, and beside the point nobody would see them.
