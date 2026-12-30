@@ -29,9 +29,9 @@ const LEFT = 'signedOut'
 const EARLY_MS = 60_000
 /** How long the daemon gets to let go of a sign-in given up, before the next one. */
 const LET_GO_MS = 100
-/** A sign-out that is not finished is tried again after so long, then longer each time. */
-const LEAVE_MS = 5_000
-const LEAVE_MAX_MS = 60_000
+/** A store that is locked, or a sign-out it did not let finish, is tried again after so long, then longer each time. */
+const AGAIN_MS = 5_000
+const AGAIN_MAX_MS = 60_000
 
 /** Why the daemon's oauth refused, as our reasons. */
 const AT_SIGN_IN = {
@@ -95,7 +95,7 @@ export class Account {
   /** What the secret store still needs: to be read once, a sign-out to be finished, the record to be written. */
   #unread = true
   #leaving = false
-  /** Whether `#leaveOn` runs. */
+  /** Whether `#goOn` runs. */
   #trying = false
   #unsaved = false
   #line = Promise.resolve()
@@ -169,7 +169,7 @@ export class Account {
         return true
       } catch {
         this.#problem = this.#leaving ? 'leaving' : 'locked'
-        if (this.#leaving) void this.#leaveOn()
+        void this.#goOn()
         return false
       }
     })
@@ -195,13 +195,19 @@ export class Account {
     this.#unsaved = false
   }
 
-  /** Goes on with a sign-out that could not be finished: while not even its mark is written, a restart would undo it. */
-  async #leaveOn() {
+  /**
+   * Goes on with what the store did not let it do, for nobody says when it opens. A sign-in that could not be read brings no mail until
+   * then, and a sign-out of which not even the mark is written would be undone by a restart.
+   */
+  async #goOn() {
     if (this.#trying) return
     this.#trying = true
-    for (let ms = LEAVE_MS; this.#leaving; ms = Math.min(2 * ms, LEAVE_MAX_MS)) {
+    for (let ms = AGAIN_MS; this.#leaving || this.#unread; ms = Math.min(2 * ms, AGAIN_MAX_MS)) {
       await this.#own(() => this.#o.wait(ms))
-      if (this.#leaving && (await this.#own(() => this.#open()))) this.#o.changed()
+      if ((this.#leaving || this.#unread) && (await this.#own(() => this.#open()))) {
+        await this.look()
+        void this.#own(() => this.check())
+      }
     }
     this.#trying = false
   }

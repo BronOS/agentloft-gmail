@@ -136,6 +136,22 @@ test('Google out of reach, or a locked store, ends no sign-in', limit, async () 
   assert.deepEqual([shut.status().state, why(shut)], ['signedIn', null])
 })
 
+test('a store that is locked at the start is tried again by itself, and once it opens all goes on', limit, async () => {
+  const r = rig({ kept: { clientId: ID, grant: 'G-1', email: 'sam@harbor.example', owner: 'O-1' } })
+  r.locked = true
+  await r.begin()
+  await settle()
+  assert.deepEqual([why(r), r.account.owner, r.waited], ['locked', undefined, [5_000]])
+  r.wake()
+  await settle()
+  assert.deepEqual([why(r), r.waited], ['locked', [5_000, 10_000]])
+  r.locked = false
+  r.wake()
+  await settle()
+  assert.deepEqual([r.status().state, r.status().hasClient, why(r), r.account.owner], ['signedIn', true, null, 'O-1'])
+  assert.deepEqual([r.called.map((c) => c.name ?? c[0] ?? c), r.waited.length], [['profile'], 2])
+})
+
 test('a sign-in that cannot be kept is none', limit, async () => {
   const r = rig()
   await r.begin()
