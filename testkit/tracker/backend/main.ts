@@ -46,11 +46,11 @@ export default definePlugin({
       const asked = opened.get(page.placement)
       const { project } = page.from
       if (!asked) return null
-      const { key, mail, where } = asked
+      const { key, mail, where, agent } = asked
       if ((message as { do?: string }).do !== 'mail') return asked as unknown as Json
       const id = says.items.find((i) => i.key === key)?.id
       const about = { source: ctx.plugin.id, key, ...(id ? { id } : {}) }
-      await ctx.services.use(FEED, { to: mail.source as PluginId, project }).open!({ id: mail.id, where, agent: null, about }, { hand: true })
+      await ctx.services.use(FEED, { to: mail.source as PluginId, project }).open!({ id: mail.id, where, agent, about }, { hand: true })
       const views = await ctx.views.list({ view: 'issue', project })
       await views.find((v) => v.placement === page.placement)?.close()
       return null

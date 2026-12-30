@@ -130,7 +130,7 @@ export default definePlugin({
       if (!about || (where !== 'overlay' && where !== 'tab')) return { failed: 'It is no longer known which issue this is.' }
       const mail = { source: ctx.plugin.id, id: thread, time: mails.time(thread) ?? about.time, read: mails.isRead(thread) }
       try {
-        await feedOf(about, project).openFor!({ key: about.key, mail, where, agent: null }, { hand: true })
+        await feedOf(about, project).openFor!({ key: about.key, mail, where, agent: about.agent }, { hand: true })
       } catch (e) {
         if (offHere(e)) return { failed: 'The issue’s plugin is off in this project.' }
         return { failed: 'The issue could not be opened. Try once more.' }
@@ -182,7 +182,7 @@ export default definePlugin({
         return plainly()
       }) : plainly())
       const about = aboutOf(given, ctx.plugin.id)
-      abouts.put(view.placement, id, about, item.time)
+      abouts.put(view.placement, id, about, item.time, agent)
       tellAbout(view.placement, about)
       mails.open(id, item.read)
       // One that was there may have lost it when its account was signed out.

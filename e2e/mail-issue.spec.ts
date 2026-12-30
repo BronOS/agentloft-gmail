@@ -70,7 +70,7 @@ test('a mail from Jira: its issue, from there the mail with the switch, back to 
     await strip(page).getByText('Mail', { exact: true }).click()
     await half(page, 'Mail').focus()
     await page.keyboard.press('ArrowLeft')
-    expect(await asked(page)).toEqual({ key: 'HARB-212', mail: given, where: 'overlay', agent: null })
+    expect(await asked(page)).toEqual({ key: 'HARB-212', mail: given, where: 'overlay', agent: 'claude' })
     await expect(strip(page)).toHaveCount(0)
     await expect(over(page)).toHaveCount(1)
 
@@ -129,7 +129,7 @@ test('a mail from Jira: its issue, from there the mail with the switch, back to 
     await client.call('plugin.enable', { plugin: TRACKER, project, on: true })
     await untilHosts(client, TRACKER, (hosts) => hosts.some((h) => h.state === 'ready'), 'the tracker is up')
     await press(page)
-    expect(await asked(page)).toEqual({ key: 'HARB-212', mail: given, where: 'tab', agent: null })
+    expect(await asked(page)).toEqual({ key: 'HARB-212', mail: given, where: 'tab', agent: 'claude' })
     await expect(topTab(page, 'HARB-212')).toHaveAttribute('aria-selected', 'true')
     await expect(strip(page)).toHaveCount(0)
 

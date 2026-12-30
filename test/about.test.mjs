@@ -23,10 +23,13 @@ test('a view opened for an issue, and again for none; after a stop it is known o
   const store = new Store()
   const abouts = new Abouts(store, ME)
   await abouts.load(views)
-  abouts.put(1, 'a', aboutOf(ISSUE, ME), TIME)
-  abouts.put(2, 'b', aboutOf(ISSUE, ME), TIME)
+  abouts.put(1, 'a', aboutOf(ISSUE, ME), TIME, 'claude')
+  for (const agent of [undefined, null, 7, '', 'a b', 'x'.repeat(129)]) {
+    abouts.put(2, 'b', aboutOf(ISSUE, ME), TIME, agent)
+    assert.equal(abouts.of(2, 'b').agent, null)
+  }
   abouts.put(3, 'c', null, TIME)
-  assert.deepEqual(abouts.of(1, 'a'), { ...ISSUE, thread: 'a', time: TIME })
+  assert.deepEqual(abouts.of(1, 'a'), { ...ISSUE, thread: 'a', time: TIME, agent: 'claude' })
   assert.deepEqual([abouts.of(1, 'b'), abouts.of(3, 'c')], [null, null])
   const again = async (there) => {
     await new Promise(setImmediate)

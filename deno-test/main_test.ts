@@ -301,7 +301,7 @@ Deno.test('a mail about an issue: the switch, the press on it at once, and one m
   const { time } = (await p.call('snapshot')).items.find((i: { id: string }) => i.id === '18f0a1')
   const about = { source: 'bronos.jira', key: 'HARB-212', id: '10212' }
   const open = (more: object = {}) => p.call('open', { id: '18f0a1', where: 'tab', agent: null, ...more })
-  await open({ about })
+  await open({ about, agent: 'claude' })
   // deno-lint-ignore no-explicit-any -- what a page is told
   const told: any[] = []
   const page = { instance: 'i1', placement: 1, from: OWNER, post: (m: unknown) => (told.push(m), Promise.resolve()) }
@@ -313,7 +313,7 @@ Deno.test('a mail about an issue: the switch, the press on it at once, and one m
   // The click is handed on before anything is waited for.
   p.answers(() => Promise.reject(Object.assign(new Error('no'), { code: 'refused', reason: 'noProvider' })))
   const press = p.mail({ do: 'issue', thread: '18f0a1', where: 'tab' }, page)
-  const args = { key: 'HARB-212', mail: { source: 'bronos.gmail', id: '18f0a1', time, read: false }, where: 'tab', agent: null }
+  const args = { key: 'HARB-212', mail: { source: 'bronos.gmail', id: '18f0a1', time, read: false }, where: 'tab', agent: 'claude' }
   assertEquals(p.others, [{ to: 'bronos.jira', project: 'p1', method: 'openFor', args, options: { hand: true } }])
   assertEquals(await press, { failed: 'The issue’s plugin is off in this project.' })
   assertEquals(p.views[0]!.closed, undefined)
