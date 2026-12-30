@@ -51,7 +51,7 @@ test('a mail from Jira: its issue, from there the mail with the switch, back to 
 
     // Inbox gives the click to the tracker, and the tracker to the mail.
     await about.locator('.open').click()
-    const given = { source: GMAIL, id: '19f0', time: '2026-12-28T11:48:00.000Z', read: false }
+    const given = { source: GMAIL, id: '1a10', time: '2026-12-28T11:48:00.000Z', read: false }
     expect(await asked(page)).toEqual({ key: 'HARB-212', mail: given, where: 'overlay', agent: 'claude' })
     await issue(page).getByRole('button', { name: 'Mail' }).click()
     await expect(strip(page)).toBeVisible()

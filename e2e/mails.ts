@@ -168,8 +168,8 @@ export const hostile = (inside: string) =>
   })
 
 /** Jira's mail about an issue: who did what, and the comment. Its colours are its own, as in the mails of the real one. */
-export const ISSUE_MAIL = thread('19f0', {
-  id: '19f0',
+export const ISSUE_MAIL = thread('1a10', {
+  id: '1a10',
   from: '"Marek Novak (Jira)" <jira@harbor.example>',
   subject: '[JIRA] (HARB-212) The retry of the payments answers twice',
   ago: 12,

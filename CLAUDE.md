@@ -34,6 +34,7 @@ In the agentloft checkout (`../agentloft`): `docs/plugins/guide.md` is the plugi
 - `node scripts/test.mjs e2e [--project=chromium] [e2e/gmail.spec.ts] …`: the specs, against the daemon built in the checkout (`README.md` says
   how). From an agentloft tab: `env -u AGENTLOFT_TOKEN`. On a Mac no `--trace on` with WebKit: its pictures crash the login session.
 - `e2e/install.spec.ts` installs the last commit, so commit before it says anything of a change.
+- `node scripts/test.mjs picture`, after the look changed: draws `screenshot.png` again.
 - `types` reads agentloft's types at `../agentloft`, whatever `AGENTLOFT` says.
 
 ## Rules
