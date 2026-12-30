@@ -6,6 +6,9 @@ when you open it there. It marks mail read or unread, and does nothing else to i
 Mail is fetched from Google by the plugin on your computer and goes nowhere else, unless you send it to an agent yourself. The sign-in is
 kept sealed by agentloft. Pictures on the web are not loaded until you press Show pictures.
 
+A mail that [Jira](https://github.com/BronOS/agentloft-jira) sent about an issue has a switch to that issue above it, when that plugin and Inbox 1.2 are on too.
+From 1.0 to 1.1 agentloft asks once for your approval, because Gmail may now ask such a plugin.
+
 It needs agentloft 0.6.0 or newer, and Inbox to list the mail. It is installed as any plugin: Settings › Plugins, from a git tag, or from a folder for working on it.
 
 ## Setting it up
