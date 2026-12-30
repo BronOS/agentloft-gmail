@@ -39,7 +39,7 @@ details[open] > summary::before { rotate: 45deg; translate: 0 -1px; }
 .to { flex-basis: 100%; }
 header + .frame:has(> .paper) { margin-top: 6px; }
 /* A mail that was made for more room than there is beside the initials. */
-.msg.broad > :is(.wider, .frame) { grid-column: 1 / -1; }
+.msg.broad > :not(.face, header) { grid-column: 1 / -1; }
 
 /* What is new. The accent means nothing else here. */
 #new { margin-top: 6px; border: 1px solid color-mix(in srgb, var(--al-accent) 45%, var(--al-border)); border-radius: var(--al-radius-l); background: var(--al-surface-1); scroll-margin-top: 12px; }
@@ -137,5 +137,5 @@ summary:focus-visible, .body:focus-visible, .body [role='link']:focus-visible { 
   #new .msg { padding-inline: 10px; }
   #new > h2 { padding-inline: 10px; }
   /* The words need the room of the initials. */
-  .msg > :is(.wider, .frame) { grid-column: 1 / -1; }
+  .msg > :not(.face, header) { grid-column: 1 / -1; }
 }
