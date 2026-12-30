@@ -120,6 +120,8 @@ export class Source {
   #looking = null
   #stopped = false
   #unkept = false
+  /** Whether `#show` is about to run. */
+  #showing = false
   #wasSignedIn = false
 
   /**
@@ -150,7 +152,7 @@ export class Source {
         // A mail may have come in the thread since Gmail took the mark, and may have been read here already.
         this.#recheck(id)
       },
-      changed: () => this.#show(),
+      changed: () => this.#showSoon(),
     })
   }
 
@@ -352,6 +354,16 @@ export class Source {
     this.#unkept = true
     this.#keepLatch.wake()
     this.#o.mails?.shown()
+  }
+
+  /** Once for all that changes in one go: a mark of many mails, where the list would be made anew for each. */
+  #showSoon() {
+    if (this.#showing) return
+    this.#showing = true
+    queueMicrotask(() => {
+      this.#showing = false
+      this.#show()
+    })
   }
 
   #tell() {

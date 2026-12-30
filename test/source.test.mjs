@@ -197,6 +197,24 @@ test('a mark shows at once, goes to Gmail, and the feed is told', limit, async (
   agrees(w)
 })
 
+test('a mark of many mails makes the list once', limit, async () => {
+  const mailbox = new Mailbox()
+  for (let n = 0; n < 100; n++) mailbox.put(thread(`m${n}`, { labels: unread, ago: n + 1 }))
+  const w = world({ mailbox })
+  await w.begin()
+  await w.calm()
+  const held = gate()
+  w.before = ({ name }) => (name === 'modify' ? held : undefined)
+  let made = 0
+  const { shown } = w.mails
+  w.mails.shown = () => (made++, shown.call(w.mails))
+  const answer = w.source.setRead({ ids: [...w.reader.items.keys()], read: true })
+  await w.settle()
+  assert.deepEqual([made, w.source.snapshot({}).items.filter((i) => i.read).length], [1, 100])
+  held.open()
+  assert.equal((await answer).done.length, 100)
+})
+
 test('a mark up to a time: a mail with something newer is refused as news, and nothing of it changes', limit, async () => {
   const w = world({ mailbox: three() })
   await w.begin()
