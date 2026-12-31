@@ -300,6 +300,7 @@ export default definePlugin({
       describe: mine(() => source.describe() as Json),
       snapshot: mine((args: Json) => source.snapshot(args) as Json),
       setRead: mine(async (args: Json) => (await source.setRead(args)) as Json),
+      refresh: mine(() => source.refresh()),
       content: mine(async (args: Json) => (await source.content(args)) as Json),
       // Inside the handler, for the click handed on. How it ends is a `sync`. Without a click nothing would open, and one that waits stays.
       signIn: mine(async (_: Json, from: From) => {

@@ -120,6 +120,8 @@ export class Source {
   /** The account's own problem stops all calls, by the last that was heard. */
   #accountStops = false
   #looking = null
+  /** Who waits for the end of a look: each is told whether it went well. */
+  #asked = []
   #stopped = false
   #unkept = false
   /** Whether `#show` is about to run. */
@@ -231,9 +233,28 @@ export class Source {
     this.#latch.wake()
   }
 
+  /**
+   * The person asks for what is new: a look as the clock would make it, now. Answers once it is over, `looked` says whether it went well. One
+   * that is under way counts, and while Gmail asks to wait there is none.
+   */
+  refresh() {
+    if (this.#stopped || !this.#owner || !this.#o.account.signedIn || !this.#settings || this.#pace.held()) return Promise.resolve({ looked: false })
+    if (!this.#looking && !this.#cycle) {
+      // The person's press is no reason to wait longer after the next failure.
+      this.#due = this.#failed = 0
+      this.#latch.wake()
+    }
+    return new Promise((go) => this.#asked.push(go))
+  }
+
+  #answer(looked) {
+    for (const go of this.#asked.splice(0)) go({ looked })
+  }
+
   /** Keeps what is not kept yet: the plugin stops. */
   async stop() {
     this.#stopped = true
+    this.#answer(false)
     this.#looking?.abort()
     this.#unkept = true
     await this.#keepNow()
@@ -253,7 +274,7 @@ export class Source {
       name: 'Gmail',
       scope: scopeText(this.#scope ?? this.#settings?.scope ?? scopeOf()),
       gives: 'items',
-      can: ['open', 'setRead', ...(this.#settings?.fullText ? ['content'] : []), ...(s.hasClient ? ['signIn'] : [])],
+      can: ['open', 'setRead', 'refresh', ...(this.#settings?.fullText ? ['content'] : []), ...(s.hasClient ? ['signIn'] : [])],
     }
   }
 
@@ -508,6 +529,7 @@ export class Source {
     while (!this.#stopped) {
       await this.#adopt()
       if (this.#owner === undefined || !account.signedIn || !this.#settings) {
+        this.#answer(false)
         await this.#latch.wait()
         continue
       }
@@ -515,6 +537,8 @@ export class Source {
       const due = this.#failed ? this.#due : Math.min(this.#due, this.#doubts.next())
       const wait = Math.max(due - time.steady(), this.#pace.held())
       if (wait > 0) {
+        // Asked to wait between two rounds of a look, maybe for hours.
+        if (this.#pace.held()) this.#answer(false)
         await this.#latch.wait(wait)
         continue
       }
@@ -543,6 +567,7 @@ export class Source {
       // Nobody else would find out that Gmail answers again.
       if (this.#accountStops) void this.#own(() => this.#o.account.check())
       this.#due = time.steady() + every
+      this.#answer(false)
       return
     }
     const cycle = (this.#cycle ??= { since: undefined, news: false, seen: new Set() })
@@ -550,6 +575,7 @@ export class Source {
     const here = () => {
       if (mine.signal.aborted) throw cancelled()
     }
+    let looked = false
     try {
       const r = await poll({
         ask: async (name, args) => {
@@ -568,6 +594,7 @@ export class Source {
       if (!this.#pace.held()) this.#heldNoMore()
       if (r.looked === 'noLabel') this.#without('noLabel', scope)
       else {
+        looked = true
         this.#at = new Date(time.now()).toISOString()
         this.#setProblem(null)
         if (r.looked === 'history') {
@@ -616,6 +643,8 @@ export class Source {
     } finally {
       if (this.#looking === mine) this.#looking = null
       this.#show()
+      // One given up has another after it, and one of several rounds is not over yet.
+      if (!mine.signal.aborted && !this.#cycle) this.#answer(looked)
     }
   }
 

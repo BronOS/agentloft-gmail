@@ -250,7 +250,7 @@ Deno.test('Inbox takes the list, marks and reads a mail, and hears of it in ever
   assertEquals(page.items.map((i: { title: string }) => i.title), ['Your invoice for December', 'Re: The deploy is off until Monday', 'Lunch'])
   assertEquals([page.total, page.state.state], [3, 'ok'])
   assertEquals([...new Set(p.events.map((e) => e.project))].sort(), ['p1', 'p2'])
-  assertEquals(await p.call('describe'), { name: 'Gmail', scope: 'Inbox, last 7 days', gives: 'items', can: ['open', 'setRead', 'content', 'signIn'] })
+  assertEquals(await p.call('describe'), { name: 'Gmail', scope: 'Inbox, last 7 days', gives: 'items', can: ['open', 'setRead', 'refresh', 'content', 'signIn'] })
   const { id, rev } = page.items[1]
   assertEquals((await p.call('content', { id, rev })).parts.length, 2)
   const told = p.events.length

@@ -48,7 +48,7 @@ test('the first list: what an item says, and one sync', limit, async () => {
     labels: ['Important', 'Work/Clients'],
   })
   assert.deepEqual(state(w), { state: 'ok', text: '', at: new Date(START).toISOString() })
-  assert.deepEqual(w.source.describe(), { name: 'Gmail', scope: 'Inbox, last 7 days', gives: 'items', can: ['open', 'setRead', 'content', 'signIn'] })
+  assert.deepEqual(w.source.describe(), { name: 'Gmail', scope: 'Inbox, last 7 days', gives: 'items', can: ['open', 'setRead', 'refresh', 'content', 'signIn'] })
   agrees(w)
 })
 
@@ -1096,7 +1096,7 @@ test('a text: whole, only when switched on, only of the mail that was asked for'
   slow.open()
   assert.equal(await late, null)
   await w.settle()
-  assert.deepEqual([w.events.slice(told).map((e) => e.event), w.source.describe().can], [['sync'], ['open', 'setRead', 'signIn']])
+  assert.deepEqual([w.events.slice(told).map((e) => e.event), w.source.describe().can], [['sync'], ['open', 'setRead', 'refresh', 'signIn']])
   const at = w.count('whole')
   assert.equal(await w.source.content({ id: 'a', rev: 'a3' }), null)
   assert.equal(w.count('whole'), at)
@@ -1186,4 +1186,69 @@ test('the largest page and the largest event fit one message, and every item pas
   assert.deepEqual(itemFrom(most), most)
   assert.ok(new TextEncoder().encode(JSON.stringify({ list: 1e15, total: 1_000, next: '1'.repeat(20), items: Array(200).fill(most), state: { state: 'error', text: wide.repeat(200), at: most.time, why: 'x'.repeat(40) } })).length < LIMITS.message)
   agrees(w)
+})
+
+/** What a press on refresh comes to, or `waits` while it is not answered. */
+const pressed = (w) => {
+  const r = { said: 'waits' }
+  void w.source.refresh().then((v) => (r.said = v.looked))
+  return r
+}
+
+test('the person asks for a look: it is made now, many presses are one, and it is answered once it is over', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  w.mailbox.put(thread('new', { ago: 0 }))
+  const held = gate()
+  w.before = async () => void (await held)
+  const asked = w.asked.length
+  const all = [pressed(w), pressed(w), pressed(w)]
+  await w.settle()
+  assert.deepEqual([all.map((p) => p.said), w.asked.length - asked], [['waits', 'waits', 'waits'], 1])
+  held.open()
+  w.before = async () => {}
+  await w.settle()
+  assert.deepEqual([all.map((p) => p.said), Boolean(w.item('new'))], [[true, true, true], true])
+  // The clock goes on from there, by the setting as it is by then.
+  w.mailbox.put(thread('later', { ago: 0 }))
+  await w.pass(2 * MINUTE)
+  assert.ok(w.item('later'))
+  agrees(w)
+})
+
+test('a look asked for while Gmail is out of reach is tried at once and says no; while Gmail asks to wait there is none', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  w.before = async () => { throw new TypeError('x') }
+  await w.pass(30 * MINUTE)
+  let asked = w.asked.length
+  const no1 = pressed(w)
+  await w.settle()
+  assert.deepEqual([no1.said, w.asked.length > asked, state(w).state], [false, true, 'error'])
+  w.before = async () => {}
+  const yes = pressed(w)
+  await w.settle()
+  assert.deepEqual([yes.said, state(w).state], [true, 'ok'])
+
+  w.before = async () => no(429, 'rateLimitExceeded', { 'retry-after': '600' })
+  await w.pass(3 * MINUTE)
+  asked = w.asked.length
+  const held = pressed(w)
+  await w.settle()
+  assert.deepEqual([held.said, w.asked.length - asked, state(w).why], [false, 0, 'wait'])
+})
+
+test('who waits for a look is answered when the plugin stops', limit, async () => {
+  const w = world({ mailbox: three() })
+  await w.begin()
+  await w.calm()
+  w.before = () => new Promise(() => {})
+  const p = pressed(w)
+  await w.settle()
+  assert.equal(p.said, 'waits')
+  void w.source.stop()
+  await w.settle()
+  assert.equal(p.said, false)
 })
